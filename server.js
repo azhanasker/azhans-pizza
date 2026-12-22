@@ -187,6 +187,9 @@ async function api(req, url) {
     return (await store.orders()).filter((o) => ids.includes(o.id)).map(customerView);
   }
 
+  // Says only whether the database works, so it is safe for anyone to see.
+  if (route === "GET /api/health") return { database: await store.health() };
+
   if (route === "GET /api/kitchen") {
     await requireKitchen(req);
     getMenu();

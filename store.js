@@ -19,6 +19,7 @@ function fileStore(folder) {
 
   return {
     keepsCustomers: false,
+    health: async () => "not set up",
     problem: () => "",
     orders: async () => orders,
     async place({ phone, ...details }) {
@@ -46,20 +47,23 @@ function supabaseStore(address, key) {
   let refreshing = null;
   let changes = 0;
   let problem = "";
+  let reason = ""; // short and safe to show: never includes the key or what was sent
 
   async function run(name, input = {}) {
     const headers = { "Content-Type": "application/json", apikey: key };
     if (key.startsWith("eyJ")) headers.Authorization = `Bearer ${key}`; // Supabase's older kind of key
+    reason = "no answer";
     try {
       const response = await fetch(`${base}/rest/v1/rpc/${name}`, {
         method: "POST", headers, body: JSON.stringify(input), signal: AbortSignal.timeout(6000),
       });
       if (!response.ok) {
         const { code, message } = await response.json().catch(() => ({}));
+        reason = `answer ${response.status} ${code || ""}`.trim();
         throw new Error(`answer ${response.status} ${code || ""} ${message || ""}`.trim());
       }
       const result = await response.json();
-      problem = "";
+      problem = reason = "";
       return result;
     } catch (err) {
       problem = "The app can't reach the database, so new orders may not come through. Take orders at the table until this message goes away.";
@@ -93,6 +97,10 @@ function supabaseStore(address, key) {
 
   return {
     keepsCustomers: true,
+    async health() {
+      await this.orders();
+      return problem ? `not connected: ${reason}` : "connected";
+    },
     problem: () => problem,
     async orders() {
       if (Date.now() - refreshedAt > REFRESH) {
