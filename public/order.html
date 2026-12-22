@@ -58,7 +58,10 @@ dialog .inside { padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); di
 .row { display: flex; gap: 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .row > div:first-child { flex: 1; } .row h3 { font-size: 19px; line-height: 1.25; } .row p { color: var(--soft); } .row .qty { flex: none; }
 .total { display: flex; justify-content: space-between; font-size: 24px; font-weight: 900; }
-textarea { font: inherit; width: 100%; padding: 12px; border: 2px solid var(--line); border-radius: 12px; color: var(--ink); background: #fff; resize: vertical; }
+.offers { background: var(--tint); border-radius: 16px; padding: 14px; display: grid; gap: 6px; }
+.offers label { font-weight: 800; } .deal { color: var(--deep); font-weight: 700; } .small-print { font-size: 14px; color: var(--soft); }
+textarea, #phone { font: inherit; width: 100%; padding: 12px; border: 2px solid var(--line); border-radius: 12px; color: var(--ink); background: #fff; resize: vertical; }
+#phone { min-height: 52px; font-size: 19px; }
 .order { background: var(--tint); border-radius: 20px; padding: 18px; margin-top: 18px; }
 .order h2 { font-size: 24px; color: var(--deep); } .order p { margin-top: 4px; }
 .message { padding: 18vh 18px; text-align: center; font-size: 19px; }
@@ -79,6 +82,8 @@ const photo = (name, props) => el("img", { alt: "", onerror: (e) => e.target.rem
 let menu, tableNumber, photoVersion;
 let cart = store.get("cart-" + table, {});       // dish name -> how many
 let note = "";
+let askPhone = false;
+let phone = store.get("phone", "");            // remembered on this phone for the next order
 let sent = store.get("sent-" + table, []).filter((o) => Date.now() - o.at < 4 * 3600 * 1000);
 let attempt = null;                               // reference of the order being sent
 const controls = new Map();                       // dish name -> its Add button area
@@ -145,12 +150,17 @@ function openReview() { drawReview(); review.showModal(); }
 
 function drawReview(problem = "") {
   const noteBox = el("textarea", { id: "note", rows: 2, maxLength: 200, value: note, placeholder: "For example: no onion, less spicy", oninput: () => { note = noteBox.value; attempt = null; } });
+  const phoneBox = el("input", { id: "phone", type: "tel", inputMode: "tel", autocomplete: "tel-national", maxLength: 16, value: phone, placeholder: "10-digit number", oninput: () => { phone = phoneBox.value; attempt = null; } });
   const send = el("button", { className: "primary send", onclick: () => sendOrder(send) }, "Send to kitchen");
   review.replaceChildren(el("div", { className: "inside" },
     el("div", { className: "top" }, el("h2", {}, `Table ${tableNumber}, your order`), el("button", { onclick: () => review.close() }, "Close")),
     el("div", {}, ...chosen().map((i) => el("div", { className: "row" },
       el("div", {}, el("h3", {}, i.name), el("p", {}, money(i.price * cart[i.name]), typeof i.veg === "boolean" && el("span", { className: "diet" + (i.veg ? " veg" : "") }, el("i"), i.veg ? "Veg" : "Non-veg"))), stepper(i.name)))),
     el("div", {}, el("label", { htmlFor: "note" }, "Allergies or requests"), noteBox),
+    askPhone && el("div", { className: "offers" },
+      el("label", { htmlFor: "phone" }, "Mobile number (optional)"),
+      el("p", { className: "deal" }, "Get offers on your next visit."), phoneBox,
+      el("p", { className: "small-print" }, `If you add it, ${menu.restaurant} will save your number and visits and may send you offers. Ask our staff to remove it at any time.`)),
     el("div", { className: "total" }, el("span", {}, "Total"), el("span", {}, money(total()))),
     el("p", {}, "You pay at the restaurant, not on this page."),
     el("p", { className: "problem", role: "alert" }, problem), send));
@@ -169,11 +179,12 @@ async function sendOrder(button) {
     sent.push({ id: attempt, at: Date.now() });
     store.set("sent-" + table, sent);
   }
-  const body = JSON.stringify({ id: attempt, table, note, total: total(), lines: chosen().map((i) => ({ name: i.name, qty: cart[i.name] })) });
+  const body = JSON.stringify({ id: attempt, table, note, phone: askPhone ? phone : "", total: total(), lines: chosen().map((i) => ({ name: i.name, qty: cart[i.name] })) });
   review.inert = true; // the order must not change while it is on its way
   try {
     await call("/api/orders", { method: "POST", body });
     cart = {}; note = ""; attempt = null;
+    if (askPhone) store.set("phone", phone);
     store.set("cart-" + table, cart);
     review.close();
     refresh();
@@ -201,7 +212,7 @@ async function updateStatus() {
 
 async function loadMenu() {
   const data = await call("/api/menu?table=" + encodeURIComponent(table));
-  menu = data.menu; tableNumber = data.table; photoVersion = data.photoVersion;
+  menu = data.menu; tableNumber = data.table; photoVersion = data.photoVersion; askPhone = data.askPhone;
   drawMenu();
 }
 

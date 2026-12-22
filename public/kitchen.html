@@ -105,7 +105,7 @@ function draw(data) {
   if (known && data.open.some((o) => o.status === "new" && !known.has(o.id))) beep();
   known = new Set([...(known || []), ...ids]);
 
-  showAlarm(data.menuProblem ? `The menu file has a mistake, so customers still see the old menu. ${data.menuProblem}` : "");
+  showAlarm(data.databaseProblem || (data.menuProblem ? `The menu file has a mistake, so customers still see the old menu. ${data.menuProblem}` : ""));
   const waiting = data.open.filter((o) => o.status === "new").length;
   document.title = waiting ? `(${waiting}) Kitchen` : "Kitchen";
   $("title").textContent = `${data.restaurant} kitchen`;
