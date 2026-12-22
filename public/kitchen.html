@@ -84,7 +84,7 @@ $("sound").onclick = async () => {
 async function stayAwake() {
   try { await navigator.wakeLock?.request("screen"); } catch { /* not allowed on this device */ }
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { stayAwake(); update(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("screen").hidden) { stayAwake(); update(); } });
 
 const ago = (o, now) => { const m = Math.floor((now - o.placedAt) / 60000); return m < 1 ? "just now" : `${m} min ago`; };
 
