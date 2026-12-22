@@ -71,19 +71,36 @@ if (!getMenu()) {
 // ---------- Orders, customers and menu changes: see store.js ----------
 const store = openStore(DATA_DIR);
 
-// menu.json plus what staff changed on the Menu page: dishes switched off, and dishes added.
+// menu.json plus what staff changed on the Menu page: dishes switched off, edited, deleted or added.
 async function staffMenu() {
-  const changes = await store.menuChanges();
+  const rows = await store.menuChanges();
   const base = getMenu();
-  const off = new Set(changes.filter((c) => !c.available).map((c) => c.name));
-  const sections = base.sections.map((s) => ({ ...s, items: s.items.map((i) => ({ ...i, available: !off.has(i.name) })) }));
-  const names = new Set(sections.flatMap((s) => s.items).map((i) => i.name));
-  for (const { id, name, section, price, veg, available } of changes) {
-    if (!section || names.has(name)) continue; // only a switch for a dish in menu.json
-    let place = sections.find((s) => s.name === section);
-    if (!place) sections.push(place = { name: section, items: [] });
-    place.items.push({ name, price, veg, available, photo: `added/${id}.jpg` });
+  const changed = new Map(rows.filter((r) => r.original).map((r) => [r.original, r]));
+  const sections = base.sections.map((s) => ({ ...s, items: [] }));
+  const names = new Set();
+  function put(sectionName, item) {
+    if (names.has(item.name)) return;
+    names.add(item.name);
+    let place = sections.find((s) => s.name === sectionName);
+    if (!place) sections.push(place = { name: sectionName, items: [] });
+    place.items.push(item);
   }
+  const edited = (r, photo) => ({
+    name: r.name, price: r.price, veg: r.veg, about: r.about, available: r.available,
+    photo: r.photo ? `added/${r.id}-${r.photo}.jpg` : photo,
+  });
+  const moved = []; // go to the end of their new section
+  for (const section of base.sections) {
+    for (const item of section.items) {
+      const r = changed.get(item.name);
+      if (r?.deleted) continue;
+      if (!r?.section) put(section.name, { ...item, available: r ? r.available : true });
+      else if (r.section === section.name) put(section.name, { ...item, ...edited(r, item.photo) });
+      else moved.push([r.section, { ...item, ...edited(r, item.photo) }]);
+    }
+  }
+  for (const r of rows) if (!r.original) moved.push([r.section, edited(r)]);
+  for (const [section, item] of moved) put(section, item);
   return { ...base, sections };
 }
 
@@ -202,27 +219,35 @@ const saved = (work) => work.catch((err) => {
   throw new Refusal(503, "We couldn't save that. Please try again, or tell a member of staff.");
 });
 
-// ---------- Adding a dish ----------
-async function addDish(body) {
-  const name = String(body.name || "").replace(/\s+/g, " ").trim();
+// ---------- Adding or editing a dish ----------
+const tidy = (text) => String(text || "").replace(/\s+/g, " ").trim();
+
+async function saveDish(body) {
+  const was = body.was ? String(body.was) : null; // its name until now, when editing
+  const { sections } = await staffMenu();
+  const dishes = sections.flatMap((s) => s.items);
+  if (was && !dishes.some((i) => i.name === was)) throw goneFromMenu();
+
+  const name = tidy(body.name);
   if (!name || name.length > 60) throw new Refusal(400, "Please give the item a name of up to 60 letters.");
-  const { price, veg } = body;
+  const about = tidy(body.about);
+  if (about.length > 120) throw new Refusal(400, "Please keep the description under 120 letters.");
+  const { price, veg, section } = body;
   if (typeof price !== "number" || !(price > 0 && price <= 100000) || Math.abs(price * 100 - Math.round(price * 100)) > 1e-6) {
     throw new Refusal(400, "Please give a price in rupees, such as 249.");
   }
   if (typeof veg !== "boolean") throw new Refusal(400, "Please choose veg or non-veg.");
-  const photo = Buffer.from(String(body.photo || ""), "base64");
-  if (photo.length < 100 || photo.readUIntBE(0, 3) !== 0xffd8ff) throw new Refusal(400, "Please choose a photo.");
+  if (!sections.some((s) => s.name === section)) throw new Refusal(400, "Please choose where it goes on the menu.");
+  const photo = body.photo ? Buffer.from(String(body.photo), "base64") : null; // an edited dish may keep its photo
+  if (photo ? photo.length < 100 || photo.readUIntBE(0, 3) !== 0xffd8ff : !was) throw new Refusal(400, "Please choose a photo.");
 
-  const { sections } = await staffMenu();
-  if (!sections.some((s) => s.name === body.section)) throw new Refusal(400, "Please choose where it goes on the menu.");
   const taken = new Refusal(409, `"${name}" is already on the menu. Please use another name.`);
-  if (sections.some((s) => s.items.some((i) => i.name.toLowerCase() === name.toLowerCase()))) throw taken;
-  await saved(store.addItem({ name, price, veg, section: body.section, photo }).catch((err) => {
-    if (err.code === "23505") throw taken;
-    throw err;
+  if (dishes.some((i) => i.name !== was && i.name.toLowerCase() === name.toLowerCase())) throw taken;
+  await saved(store.saveItem(was, { name, about, price, veg, section, photo }).catch((err) => {
+    throw err.code === "23505" ? taken : err;
   }));
 }
+const goneFromMenu = () => new Refusal(404, "That item isn't on the menu any more. Please refresh this page.");
 
 // ---------- What each web address does ----------
 async function api(req, url) {
@@ -268,13 +293,20 @@ async function api(req, url) {
   }
   if (url.pathname.startsWith("/api/staff/menu")) {
     await requireKitchen(req);
+    const onMenu = async (name) => {
+      if (!(await staffMenu()).sections.some((s) => s.items.some((i) => i.name === name))) throw goneFromMenu();
+    };
     if (route === "POST /api/staff/menu/available") {
       const { name, available } = await readBody(req);
-      const known = (await staffMenu()).sections.some((s) => s.items.some((i) => i.name === name));
-      if (!known || typeof available !== "boolean") throw new Refusal(404, "That item isn't on the menu any more. Please refresh this page.");
+      await onMenu(name);
+      if (typeof available !== "boolean") throw new Refusal(400, "Please choose on or off.");
       await saved(store.setAvailable(name, available));
+    } else if (route === "POST /api/staff/menu/delete") {
+      const { name } = await readBody(req);
+      await onMenu(name);
+      await saved(store.deleteItem(name));
     } else if (route === "POST /api/staff/menu/items") {
-      await addDish(await readBody(req, 1000000));
+      await saveDish(await readBody(req, 1000000));
     } else if (route !== "GET /api/staff/menu") throw new Refusal(404, "Not found.");
     return { menu: await staffMenu(), photoVersion, problem: store.menuProblem() };
   }
@@ -317,9 +349,11 @@ const server = http.createServer(async (req, res) => {
       if (!fs.existsSync(file)) return send(res, 404, "text/plain", "Photo not found.");
       return send(res, 200, "image/jpeg", fs.readFileSync(file), "public, max-age=86400");
     }
-    const added = /^\/photos\/added\/(\d{1,15})\.jpg$/.exec(url.pathname);
+    const added = /^\/photos\/added\/(\d{1,15})-(\d{1,9})\.jpg$/.exec(url.pathname);
     if (added) {
-      const image = await store.photo(Number(added[1]));
+      const [id, version] = [Number(added[1]), Number(added[2])];
+      const current = (await store.menuChanges()).some((r) => r.id === id && r.photo === version);
+      const image = current && await store.photo(id, version);
       if (!image) return send(res, 404, "text/plain", "Photo not found.");
       return send(res, 200, "image/jpeg", image, "public, max-age=86400");
     }

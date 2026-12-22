@@ -8,7 +8,7 @@
 #screen { max-width: 720px; margin: 0 auto; padding: 20px 16px 60px; display: grid; gap: 18px; }
 .warn { background: var(--yellow); padding: 12px 16px; border-radius: 10px; font-weight: 600; }
 .warn:empty, .good:empty { display: none; }
-.jump { display: inline-flex; align-items: center; min-height: 44px; color: var(--red); font-weight: 700; }
+#new { margin-top: 12px; min-height: 50px; }
 h1 { font-size: 30px; line-height: 1.15; } h2 { font-size: 24px; margin: 14px 0 4px; }
 .row { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .row img, .row .blank { flex: none; width: 64px; height: 64px; border-radius: 12px; object-fit: cover; background: #f3eeea; }
@@ -20,56 +20,91 @@ h1 { font-size: 30px; line-height: 1.15; } h2 { font-size: 24px; margin: 14px 0 
 .switch input::after { content: ""; position: absolute; top: 4px; left: 4px; width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: transform .15s; }
 .switch input:checked { background: var(--green); } .switch input:checked::after { transform: translateX(26px); }
 .switch input:disabled { opacity: .5; }
-#add { border: 2px solid var(--line); border-radius: 16px; padding: 18px 16px; display: grid; gap: 16px; }
-#add h2 { margin: 0; }
+dialog { border: 0; border-radius: 18px; padding: 0; width: min(520px, calc(100% - 24px)); max-height: 92dvh; color: var(--ink); background: #fff; }
+dialog::backdrop { background: rgb(28 23 19 / .6); }
+#form { padding: 18px 16px; display: grid; gap: 16px; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 12px; } .top h2 { margin: 0; }
+.plain { background: #efe9e4; }
+.row .tools { display: flex; gap: 8px; margin-top: 6px; } .row .tools button { background: #efe9e4; font-size: 15px; padding: 0 14px; } .row .tools .delete { color: var(--red); }
 .field { display: grid; gap: 6px; font-weight: 700; } .field input, .field select { font: inherit; font-weight: 400; min-height: 50px; width: 100%; padding: 10px 12px; border: 2px solid #8b8078; border-radius: 10px; color: var(--ink); background: #fff; }
 fieldset { border: 0; margin: 0; padding: 0; } legend { font-weight: 700; padding: 0 0 6px; }
 .choices { display: flex; gap: 10px; } .choices label { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 0 10px; border: 2px solid #8b8078; border-radius: 10px; cursor: pointer; }
 .choices label:has(:checked) { border-color: var(--ink); background: #f7f3ef; } .choices .diet { white-space: nowrap; padding: 0; background: none; } .choices input { width: 20px; height: 20px; accent-color: var(--ink); }
 #preview { width: 180px; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 12px; }
-#add button { min-height: 54px; font-size: 18px; } .good { color: var(--green); font-weight: 700; }
+#save { min-height: 54px; font-size: 18px; } .good { color: var(--green); font-weight: 700; }
 </style>
 </head>
 <body>
 <main id="screen" hidden>
-  <div><h1>Menu</h1><p>Switch an item off to hide it from customers. Switch it on to bring it back.</p><a class="jump" href="#add">Add a new item</a></div>
+  <div><h1>Menu</h1><p>Switch an item off to hide it from customers. Switch it on to bring it back.</p><button class="primary" id="new">Add a new item</button></div>
   <p class="warn" id="warn" role="alert"></p>
+  <p class="good" id="done" role="status"></p>
   <div id="list"></div>
-  <form id="add">
-    <h2>Add a new item</h2>
+</main>
+<dialog id="editor" aria-labelledby="heading"><form id="form">
+    <div class="top"><h2 id="heading"></h2><button type="button" class="plain" id="close">Close</button></div>
     <label class="field">Name<input id="name" maxlength="60" required autocomplete="off"></label>
     <label class="field">Price in rupees<input id="price" type="number" inputmode="decimal" min="1" max="100000" step="any" required></label>
+    <label class="field">Description (optional)<input id="about" maxlength="120" autocomplete="off"></label>
     <label class="field">Where it goes<select id="section"></select></label>
     <fieldset><legend>Veg or non-veg</legend><div class="choices">
       <label><input type="radio" name="veg" value="yes" required><span class="diet veg"><i></i>Veg</span></label>
       <label><input type="radio" name="veg" value="no"><span class="diet"><i></i>Non-veg</span></label>
     </div></fieldset>
-    <label class="field">Photo<input id="photo" type="file" accept="image/*" required></label>
-    <img id="preview" alt="The photo you chose" hidden>
+    <label class="field"><span id="photo-label"></span><input id="photo" type="file" accept="image/*"></label>
+    <img id="preview" alt="Photo of this item" hidden>
     <p class="problem" id="problem" role="alert"></p>
-    <button class="primary" id="save">Add to menu</button>
-    <p class="good" id="added" role="status"></p>
-  </form>
-</main>
+    <button class="primary" id="save"></button>
+</form></dialog>
 <script src="/common.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
+let editing = null;   // the item being edited, or nothing when adding
+let photos = "";       // changes when the original photos change
 let photoData = "";  // the chosen photo, made small enough to send
 let photoTurn = 0;   // so a slow photo can't replace one chosen after it
 let latest = 0;      // so an old answer can't replace a newer one
 
 const send = (address, body) => staffCall(address, { method: "POST", body: JSON.stringify(body) });
 
-function row(item, currency, photoVersion) {
+const photoLink = (item) => `/photos/${item.photo}?v=${photos}`;
+
+function row(item, section, currency) {
   const word = el("span", {}, item.available ? "Available" : "Off");
   const toggle = el("input", { type: "checkbox", role: "switch", checked: item.available, "aria-label": `${item.name} available`, onchange: () => flip(item, toggle, word) });
   return el("div", { className: "row" + (item.available ? "" : " off") },
-    item.photo ? el("img", { alt: "", loading: "lazy", src: `/photos/${item.photo}?v=${photoVersion}` }) : el("div", { className: "blank" }),
+    item.photo ? el("img", { alt: "", loading: "lazy", src: photoLink(item) }) : el("div", { className: "blank" }),
     el("div", { className: "what" }, el("h3", {}, item.name),
       el("p", {}, currency + item.price.toLocaleString("en-IN"),
         typeof item.veg === "boolean" && el("span", { className: "diet" + (item.veg ? " veg" : "") }, el("i"), item.veg ? "Veg" : "Non-veg"),
-        item.soldOut && "Sold out")),
+        item.soldOut && "Sold out"),
+      el("div", { className: "tools" },
+        el("button", { "aria-label": `Edit ${item.name}`, onclick: () => openEditor(item, section) }, "Edit"),
+        el("button", { className: "delete", "aria-label": `Delete ${item.name}`, onclick: (e) => remove(item, e.currentTarget) }, "Delete"))),
     el("label", { className: "switch" }, toggle, word));
+}
+
+async function remove(item, button) {
+  if (!confirm(`Delete ${item.name} from the menu? This can't be undone. To hide it for a while, switch it off instead.`)) return;
+  button.disabled = true;
+  $("warn").textContent = $("done").textContent = "";
+  try {
+    const mine = ++latest;
+    await finish(await send("/api/staff/menu/delete", { name: item.name }), mine, `${item.name} was deleted.`);
+  } catch (err) {
+    if (err.status === 401) return location.reload();
+    button.disabled = false;
+    warn(`${item.name} was not deleted. ` + (err.offline ? "Check the internet and refresh this page." : err.message));
+  }
+}
+
+function warn(text) { $("warn").textContent = text; $("warn").scrollIntoView({ block: "center" }); }
+
+// Shows the list the app sent back, unless something newer has happened since.
+async function finish(data, mine, text) {
+  if (mine === latest) draw(data); else await reload().catch(() => {});
+  $("done").textContent = text;
+  $("done").scrollIntoView({ block: "center" });
 }
 
 async function flip(item, toggle, word) {
@@ -85,8 +120,7 @@ async function flip(item, toggle, word) {
   } catch (err) {
     if (err.status === 401) return location.reload();
     toggle.checked = item.available;
-    $("warn").textContent = `${item.name} was not changed. ` + (err.offline ? "Check the internet and try again." : err.message);
-    $("warn").scrollIntoView({ block: "center" });
+    warn(`${item.name} was not changed. ` + (err.offline ? "Check the internet and try again." : err.message));
   }
   toggle.disabled = false;
   toggle.closest(".row").classList.toggle("off", !item.available);
@@ -96,11 +130,40 @@ async function flip(item, toggle, word) {
 function draw({ menu, photoVersion, problem }) {
   $("screen").hidden = false;
   $("warn").textContent = problem;
-  $("list").replaceChildren(...menu.sections.map((s) => el("section", {}, el("h2", {}, s.name), ...s.items.map((i) => row(i, menu.currency, photoVersion)))));
-  const chosen = $("section").value;
+  photos = photoVersion;
+  $("list").replaceChildren(...menu.sections.map((s) => el("section", {}, el("h2", {}, s.name), ...s.items.map((i) => row(i, s.name, menu.currency)))));
   $("section").replaceChildren(...menu.sections.map((s) => el("option", {}, s.name)));
-  if (chosen) $("section").value = chosen;
 }
+
+// The same form adds a new item and edits one.
+function openEditor(item, section) {
+  editing = item || null;
+  $("form").reset();
+  photoTurn++;
+  photoData = "";
+  $("problem").textContent = $("done").textContent = "";
+  $("heading").textContent = item ? `Edit ${item.name}` : "Add a new item";
+  $("save").textContent = saveWord();
+  $("photo-label").textContent = item?.photo ? "New photo (leave empty to keep this one)" : "Photo";
+  $("photo").required = !item;
+  showOldPhoto();
+  if (item) {
+    $("name").value = item.name;
+    $("price").value = item.price;
+    $("about").value = item.about || "";
+    $("section").value = section;
+    if (typeof item.veg === "boolean") $("form").elements.veg.value = item.veg ? "yes" : "no";
+  }
+  $("editor").showModal();
+}
+function showOldPhoto() {
+  $("preview").hidden = !editing?.photo;
+  if (editing?.photo) $("preview").src = photoLink(editing);
+}
+const saveWord = () => (editing ? "Save changes" : "Add to menu");
+$("new").onclick = () => openEditor();
+$("close").onclick = () => $("editor").close();
+$("editor").addEventListener("cancel", (event) => { if ($("save").disabled) event.preventDefault(); });
 
 // Phone photos are several megabytes, so make a small copy before sending.
 async function shrink(file) {
@@ -120,8 +183,8 @@ async function shrink(file) {
 $("photo").onchange = async () => {
   const mine = ++photoTurn;
   photoData = "";
-  $("problem").textContent = $("added").textContent = "";
-  $("preview").hidden = true;
+  $("problem").textContent = "";
+  showOldPhoto();
   const file = $("photo").files[0];
   if (!file) return;
   try {
@@ -137,30 +200,29 @@ $("photo").onchange = async () => {
   }
 };
 
-$("add").onsubmit = async (event) => {
+$("form").onsubmit = async (event) => {
   event.preventDefault();
-  $("problem").textContent = $("added").textContent = "";
-  if (!photoData) { $("problem").textContent = "The photo is still getting ready. Please try again in a moment."; return; }
+  $("problem").textContent = "";
+  if ($("photo").files.length && !photoData) { $("problem").textContent = "The photo is still getting ready. Please try again in a moment."; return; }
   const name = $("name").value.trim();
-  $("save").disabled = true;
-  $("save").textContent = "Adding…";
+  const body = {
+    was: editing?.name, name, price: Number($("price").value), about: $("about").value, section: $("section").value,
+    veg: $("form").elements.veg.value === "yes", photo: photoData.split(",")[1],
+  };
+  const text = editing ? `${name} was saved.` : `${name} is on the menu.`;
+  $("save").disabled = $("close").disabled = true;
+  $("save").textContent = "Saving…";
+  const mine = ++latest;
   try {
-    const mine = ++latest;
-    const data = await send("/api/staff/menu/items", {
-      name, price: Number($("price").value), section: $("section").value,
-      veg: $("add").elements.veg.value === "yes", photo: photoData.split(",")[1],
-    });
-    if (mine === latest) draw(data); else await reload();
-    $("add").reset();
-    photoData = "";
-    $("preview").hidden = true;
-    $("added").textContent = `${name} is on the menu.`;
+    const data = await send("/api/staff/menu/items", body);
+    $("editor").close();
+    await finish(data, mine, text);
   } catch (err) {
     if (err.status === 401) return location.reload();
-    $("problem").textContent = err.offline ? "Couldn't reach the app. Refresh this page to see whether the item was added." : err.message;
+    $("problem").textContent = err.offline ? "Couldn't reach the app. Refresh this page to see whether it was saved." : err.message;
   } finally {
-    $("save").disabled = false;
-    $("save").textContent = "Add to menu";
+    $("save").disabled = $("close").disabled = false;
+    $("save").textContent = saveWord();
   }
 };
 
