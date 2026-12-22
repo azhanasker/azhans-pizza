@@ -79,7 +79,7 @@ const review = document.getElementById("review");
 // A photo that is missing simply leaves its space plain.
 const photo = (name, props) => el("img", { alt: "", onerror: (e) => e.target.remove(), ...props, src: `/photos/${name}?v=${photoVersion}` });
 
-let menu, tableNumber, photoVersion;
+let menu, tableNumber, photoVersion, version;
 let cart = store.get("cart-" + table, {});       // dish name -> how many
 let note = "";
 let askPhone = false;
@@ -212,11 +212,20 @@ async function updateStatus() {
 
 async function loadMenu() {
   const data = await call("/api/menu?table=" + encodeURIComponent(table));
-  menu = data.menu; tableNumber = data.table; photoVersion = data.photoVersion; askPhone = data.askPhone;
+  menu = data.menu; tableNumber = data.table; photoVersion = data.photoVersion; askPhone = data.askPhone; version = data.version;
   drawMenu();
 }
 
+// A menu left open on a phone reloads itself after a change. Chosen dishes are kept.
+async function checkForChanges() {
+  if (document.hidden || review.open || note || attempt) return;
+  const data = await call("/api/menu?table=" + encodeURIComponent(table));
+  if (data.version !== version && !review.open) location.reload();
+}
+
 loadMenu().then(() => {
+  document.addEventListener("visibilitychange", () => checkForChanges().catch(() => {}));
+  setInterval(() => checkForChanges().catch(() => {}), 60000);
   updateStatus().catch(() => {});
   setInterval(() => { if (!document.hidden) updateStatus().catch(() => {}); }, 6000);
 }).catch((err) => {
