@@ -8,7 +8,8 @@
 body { background: #1c1713; color: #fff; min-height: 100vh; }
 .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 14px 20px; }
 .head h1 { font-size: 26px; }
-.head button { background: var(--yellow); color: var(--ink); }
+.head button { background: #4a4039; }
+.head button[aria-pressed="true"] { background: var(--yellow); color: var(--ink); }
 .alarm { background: var(--red); color: #fff; padding: 14px 20px; font-size: 19px; font-weight: 700; }
 .tickets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 16px; padding: 6px 20px 24px; align-items: start; }
 .ticket { background: #fff; color: var(--ink); border-radius: 14px; overflow: hidden; }
@@ -30,7 +31,7 @@ details { padding: 0 20px 30px; } summary { cursor: pointer; padding: 10px 0; fo
 </head>
 <body>
 <div id="screen" hidden>
-  <div class="head"><h1 id="title">Kitchen</h1><button id="sound">Turn sound on</button></div>
+  <div class="head"><h1 id="title">Kitchen</h1><button id="sound" aria-pressed="false">Sound: off</button></div>
   <div class="alarm" id="alarm" role="alert" hidden></div>
   <main class="tickets" id="tickets"></main>
   <p class="empty" id="empty" hidden>No orders waiting. New ones appear here by themselves.</p>
@@ -41,12 +42,13 @@ details { padding: 0 20px 30px; } summary { cursor: pointer; padding: 10px 0; fo
 const $ = (id) => document.getElementById(id);
 let known = null;        // orders already seen, so only new ones make a sound
 let audio = null;
+let soundOn = false;
 let lastDrawn = "";
 let latest = 0;          // number of the most recent refresh
 let failures = 0;
 
 function beep() {
-  if (audio?.state !== "running") return;
+  if (!soundOn || audio?.state !== "running") return;
   [0, 0.25, 0.5].forEach((t) => {
     const tone = audio.createOscillator(), volume = audio.createGain();
     tone.frequency.value = 880;
@@ -56,13 +58,26 @@ function beep() {
     tone.stop(audio.currentTime + t + 0.15);
   });
 }
-// Browsers only allow sound after someone taps the page.
+// One button switches the sound on and off, and always says which it is.
+// Browsers only allow sound after a tap, so it starts off each time the page opens.
+function showSound() {
+  const working = soundOn && audio.state === "running";
+  $("sound").textContent = working ? "Sound: on" : "Sound: off";
+  $("sound").setAttribute("aria-pressed", working);
+}
 $("sound").onclick = async () => {
-  audio ??= new AudioContext();
-  await audio.resume();
-  $("sound").hidden = audio.state === "running";
-  audio.onstatechange = () => { $("sound").hidden = audio.state === "running"; };
-  beep();
+  if (soundOn && audio.state === "running") {
+    soundOn = false;
+  } else {
+    soundOn = true;
+    if (!audio) {
+      audio = new AudioContext();
+      audio.onstatechange = showSound; // the device itself can pause sound
+    }
+    await audio.resume();
+    beep(); // lets the cook hear that it works
+  }
+  showSound();
 };
 
 // Ask the tablet not to go to sleep (works once the app has an https address).
