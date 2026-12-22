@@ -28,10 +28,11 @@ Codes printed from your Mac are only for testing. Print the real cards once the 
 Open `/menu` on your site, or tap "Menu" on the kitchen screen, and type the kitchen password.
 
 - Switch an item off to hide it from customers, and on to bring it back. Menus already open on phones catch up within about a minute, and an order for a hidden item is refused.
-- "Add a new item" at the bottom takes a name, a price, veg or non-veg, and a photo from your phone.
-- To correct or delete an item you added, open Supabase, then Table Editor, then `menu_items`. Change or delete its row there. The app notices within about 15 seconds.
+- "Add a new item" takes a name, a price, veg or non-veg, and a photo from your phone. A description is optional.
+- "Edit" changes any item, including its photo. "Delete" removes it for good. Past orders keep the name and price they were placed with.
+- An item edited or deleted here no longer follows `menu.json`.
 
-If the page says that one step is left, run `database-setup.sql` in Supabase's SQL Editor. Running it again never deletes anything.
+If the page says that one step is left, run `database-setup.sql` in Supabase's SQL Editor. Running it again keeps everything that is already saved.
 
 ## Files you may want to change
 

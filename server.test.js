@@ -53,6 +53,7 @@ test("customers can't open staff pages' data", async () => {
   assert.equal((await get("/api/staff/menu")).status, 401);
   assert.equal((await post("/api/staff/menu/available", { name: "Soup", available: false })).status, 401);
   assert.equal((await post("/api/staff/menu/items", {})).status, 401);
+  assert.equal((await post("/api/staff/menu/delete", { name: "Soup" })).status, 401);
   assert.equal((await fetch(site + "/settings.json")).status, 404);
   assert.equal((await fetch(site + "/data/orders.json")).status, 404);
 });
@@ -107,4 +108,29 @@ test("staff can add a dish, and mistakes are refused", async () => {
   const image = await fetch(`${site}/photos/${cake.photo}`);
   assert.deepEqual(Buffer.from(await image.arrayBuffer()), photo);
   assert.equal((await post("/api/orders", order("h1", { table: key(5), total: 99, lines: [{ name: "Cake", qty: 2 }] }))).status, 200);
+});
+test("staff can edit and delete any dish, and past orders keep what was ordered", async () => {
+  const menu = async () => (await get("/api/menu?table=" + key(1))).body.menu.sections.flatMap((s) => s.items);
+  const save = async (body) => (await post("/api/staff/menu/items", { price: 12, veg: true, section: "Food", ...body }, staff)).status;
+  const remove = async (name) => (await post("/api/staff/menu/delete", { name }, staff)).status;
+  const before = (await get("/api/kitchen", staff)).body;
+
+  assert.equal(await save({ was: "Soup", name: "Tomato soup", about: "Hot" }), 200);
+  assert.equal(await save({ was: "Cake", name: "Cake", price: 60 }), 200); // keeps its photo
+  assert.equal(await save({ was: "Cake", name: "bread" }), 409);
+  assert.equal(await save({ was: "Soup", name: "Soup" }), 404);
+  await stop(); await start();
+  let now = await menu();
+  assert.deepEqual(now.map((i) => [i.name, i.price]), [["Tomato soup", 12], ["Bread", 5], ["Fish", 9], ["Cake", 60]]);
+  assert.equal((await fetch(`${site}/photos/${now[3].photo}`)).status, 200);
+
+  assert.equal(await remove("Tomato soup"), 200);
+  assert.equal(await remove("Bread"), 200);
+  assert.equal(await remove("Cake"), 200);
+  assert.equal(await remove("Cake"), 404);
+  await stop(); await start();
+  assert.deepEqual((await menu()).map((i) => i.name), ["Fish"]);
+  assert.equal(await save({ name: "Bread", photo: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(200)]).toString("base64") }), 200);
+  assert.deepEqual((await menu()).map((i) => [i.name, i.price]), [["Fish", 9], ["Bread", 12]]);
+  assert.deepEqual((await get("/api/kitchen", staff)).body.open, before.open);
 });
