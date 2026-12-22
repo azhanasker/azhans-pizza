@@ -58,10 +58,11 @@ dialog .inside { padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); di
 .row { display: flex; gap: 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .row > div:first-child { flex: 1; } .row h3 { font-size: 19px; line-height: 1.25; } .row p { color: var(--soft); } .row .qty { flex: none; }
 .total { display: flex; justify-content: space-between; font-size: 24px; font-weight: 900; }
+nav + .wrap > div > .offers { margin-top: 18px; }
 .offers { background: var(--tint); border-radius: 16px; padding: 14px; display: grid; gap: 6px; }
 .offers label { font-weight: 800; } .deal { color: var(--deep); font-weight: 700; } .small-print { font-size: 14px; color: var(--soft); }
-textarea, #phone { font: inherit; width: 100%; padding: 12px; border: 2px solid var(--line); border-radius: 12px; color: var(--ink); background: #fff; resize: vertical; }
-#phone { min-height: 52px; font-size: 19px; }
+textarea, .offers input { font: inherit; width: 100%; padding: 12px; border: 2px solid var(--line); border-radius: 12px; color: var(--ink); background: #fff; resize: vertical; }
+.offers input { min-height: 52px; font-size: 19px; }
 .order { background: var(--tint); border-radius: 20px; padding: 18px; margin-top: 18px; }
 .order h2 { font-size: 24px; color: var(--deep); } .order p { margin-top: 4px; }
 .message { padding: 18vh 18px; text-align: center; font-size: 19px; }
@@ -142,25 +143,39 @@ function drawMenu() {
     }))));
   page.replaceChildren(header,
     el("nav", { "aria-label": "Menu sections" }, el("div", { className: "wrap" }, ...menu.sections.map((s, i) => el("a", { href: "#s" + i }, s.name)))),
-    el("div", { className: "wrap" }, statusBox, ...sections), bar);
+    el("div", { className: "wrap" }, statusBox, topOffers, ...sections), bar);
+  drawTopOffers();
   refresh();
 }
+
+// The optional mobile number. It is on the menu itself and again at the top of the order.
+const phoneReady = () => phone.replace(/\D/g, "").length >= 10;
+function offers(id) {
+  const line = el("p", { className: "deal", "aria-live": "polite" });
+  const tell = () => { line.textContent = phoneReady() ? "✓ Number added. It is saved when you order." : "Get offers on your next visit."; };
+  const box = el("input", {
+    id, type: "tel", inputMode: "tel", autocomplete: "tel-national", maxLength: 16, value: phone, placeholder: "10-digit number",
+    oninput: () => { phone = box.value; attempt = null; store.set("phone", phone); tell(); },
+  });
+  tell();
+  return el("div", { className: "offers" }, el("label", { htmlFor: id }, "Mobile number (optional)"), line, box,
+    el("p", { className: "small-print" }, `If you add it, ${menu.restaurant} will save your number and visits and may send you offers. Ask our staff to remove it at any time.`));
+}
+const topOffers = el("div");
+const drawTopOffers = () => topOffers.replaceChildren(...(askPhone ? [offers("phone-top")] : []));
+review.addEventListener("close", drawTopOffers); // keeps both boxes the same
 
 function openReview() { drawReview(); review.showModal(); }
 
 function drawReview(problem = "") {
   const noteBox = el("textarea", { id: "note", rows: 2, maxLength: 200, value: note, placeholder: "For example: no onion, less spicy", oninput: () => { note = noteBox.value; attempt = null; } });
-  const phoneBox = el("input", { id: "phone", type: "tel", inputMode: "tel", autocomplete: "tel-national", maxLength: 16, value: phone, placeholder: "10-digit number", oninput: () => { phone = phoneBox.value; attempt = null; } });
   const send = el("button", { className: "primary send", onclick: () => sendOrder(send) }, "Send to kitchen");
   review.replaceChildren(el("div", { className: "inside" },
     el("div", { className: "top" }, el("h2", {}, `Table ${tableNumber}, your order`), el("button", { onclick: () => review.close() }, "Close")),
+    askPhone && offers("phone"),
     el("div", {}, ...chosen().map((i) => el("div", { className: "row" },
       el("div", {}, el("h3", {}, i.name), el("p", {}, money(i.price * cart[i.name]), typeof i.veg === "boolean" && el("span", { className: "diet" + (i.veg ? " veg" : "") }, el("i"), i.veg ? "Veg" : "Non-veg"))), stepper(i.name)))),
     el("div", {}, el("label", { htmlFor: "note" }, "Allergies or requests"), noteBox),
-    askPhone && el("div", { className: "offers" },
-      el("label", { htmlFor: "phone" }, "Mobile number (optional)"),
-      el("p", { className: "deal" }, "Get offers on your next visit."), phoneBox,
-      el("p", { className: "small-print" }, `If you add it, ${menu.restaurant} will save your number and visits and may send you offers. Ask our staff to remove it at any time.`)),
     el("div", { className: "total" }, el("span", {}, "Total"), el("span", {}, money(total()))),
     el("p", {}, "You pay at the restaurant, not on this page."),
     el("p", { className: "problem", role: "alert" }, problem), send));
@@ -184,7 +199,6 @@ async function sendOrder(button) {
   try {
     await call("/api/orders", { method: "POST", body });
     cart = {}; note = ""; attempt = null;
-    if (askPhone) store.set("phone", phone);
     store.set("cart-" + table, cart);
     review.close();
     refresh();
