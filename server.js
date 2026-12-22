@@ -4,12 +4,11 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
+const openStore = require("./store");
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
-const ORDERS_FILE = path.join(DATA_DIR, "orders.json");
 const MENU_FILE = process.env.MENU_FILE || path.join(__dirname, "menu.json");
-const DAY = 24 * 60 * 60 * 1000;
 
 // Changes whenever a photo changes, so phones fetch the new one instead of a saved copy.
 const PHOTO_DIR = path.join(__dirname, "public", "photos");
@@ -66,17 +65,8 @@ if (!getMenu()) {
   process.exit(1);
 }
 
-// ---------- Orders: kept in memory and saved to a file ----------
-let orders = [];
-if (fs.existsSync(ORDERS_FILE)) orders = JSON.parse(fs.readFileSync(ORDERS_FILE, "utf8"));
-
-function saveOrders(next) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  // Write a new file, then swap it in, so a crash cannot leave half a file.
-  fs.writeFileSync(ORDERS_FILE + ".tmp", JSON.stringify(next, null, 1));
-  fs.renameSync(ORDERS_FILE + ".tmp", ORDERS_FILE);
-  orders = next;
-}
+// ---------- Orders and customers: see store.js ----------
+const store = openStore(DATA_DIR);
 
 // ---------- Helpers ----------
 class Refusal extends Error {
@@ -133,13 +123,23 @@ function wifiAddress() {
 
 const customerView = (o) => ({ id: o.id, number: o.number, status: o.status, lines: o.lines, total: o.total, placedAt: o.placedAt });
 
+// Optional. Accepts the usual ways of writing an Indian mobile number, and keeps one form of it.
+function readPhone(text) {
+  const digits = String(text || "").replace(/[\s().-]/g, "");
+  if (!digits) return null;
+  const match = /^(?:\+?91|0)?([6-9]\d{9})$/.exec(digits);
+  if (!match) throw new Refusal(400, "Please check your mobile number. It should have 10 digits. You can also leave it empty.");
+  return "+91" + match[1];
+}
+
 // ---------- Taking an order ----------
-function placeOrder(body) {
+async function placeOrder(body) {
   const table = readTable(body.table);
   const id = String(body.id || "");
   if (!/^[a-z0-9-]{16,64}$/i.test(id)) throw new Refusal(400, "The order is missing its reference.");
 
   // A phone on weak Wi-Fi may send the same order twice. The kitchen must only see it once.
+  const orders = await store.orders();
   const already = orders.find((o) => o.id === id);
   if (already) return already;
 
@@ -163,17 +163,15 @@ function placeOrder(body) {
   if (orders.filter((o) => o.table === table && now - o.placedAt < 5 * 60 * 1000).length >= 10) {
     throw new Refusal(429, "There have been a lot of orders from this table. Please ask a member of staff.");
   }
-  const order = {
-    id, table, lines, total,
-    number: orders.reduce((max, o) => Math.max(max, o.number), 0) + 1,
-    note: String(body.note || "").trim().slice(0, 200),
-    status: "new",
-    placedAt: now,
-    changedAt: now,
-  };
-  saveOrders([...orders.filter((o) => now - o.placedAt < 30 * DAY), order]);
-  return order;
+  const order = { id, table, lines, total, note: String(body.note || "").trim().slice(0, 200) };
+  if (store.keepsCustomers) order.phone = readPhone(body.phone);
+  return saved(store.place(order));
 }
+
+// Turns a database failure into a message people can act on.
+const saved = (work) => work.catch(() => {
+  throw new Refusal(503, "We couldn't save that. Please try again, or tell a member of staff.");
+});
 
 // ---------- What each web address does ----------
 async function api(req, url) {
@@ -181,21 +179,23 @@ async function api(req, url) {
 
   if (route === "GET /api/menu") {
     const table = readTable(url.searchParams.get("table"));
-    return { table, menu: getMenu(), photoVersion };
+    return { table, menu: getMenu(), photoVersion, askPhone: store.keepsCustomers };
   }
-  if (route === "POST /api/orders") return customerView(placeOrder(await readBody(req)));
+  if (route === "POST /api/orders") return customerView(await placeOrder(await readBody(req)));
   if (route === "GET /api/orders") {
     const ids = (url.searchParams.get("ids") || "").split(",").slice(0, 20);
-    return orders.filter((o) => ids.includes(o.id)).map(customerView);
+    return (await store.orders()).filter((o) => ids.includes(o.id)).map(customerView);
   }
 
   if (route === "GET /api/kitchen") {
     await requireKitchen(req);
     getMenu();
+    const orders = await store.orders();
     return {
       now: Date.now(),
       restaurant: menu.restaurant,
       menuProblem,
+      databaseProblem: store.problem(),
       open: orders.filter((o) => o.status !== "done").sort((a, b) => a.placedAt - b.placedAt),
       done: orders.filter((o) => o.status === "done").sort((a, b) => b.changedAt - a.changedAt).slice(0, 12),
     };
@@ -204,8 +204,7 @@ async function api(req, url) {
     await requireKitchen(req);
     const { id, status } = await readBody(req);
     if (!["new", "cooking", "done"].includes(status)) throw new Refusal(400, "Unknown status.");
-    if (!orders.some((o) => o.id === id)) throw new Refusal(404, "That order wasn't found.");
-    saveOrders(orders.map((o) => (o.id === id ? { ...o, status, changedAt: Date.now() } : o)));
+    if (!(await saved(store.setStatus(String(id), status)))) throw new Refusal(404, "That order wasn't found.");
     return { ok: true };
   }
   if (route === "GET /api/tables") {

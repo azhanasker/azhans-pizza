@@ -28,7 +28,7 @@ Codes printed from your Mac are only for testing. Print the real cards once the 
 - `menu.json`: restaurant name, currency, dishes and prices. Add `"soldOut": true` to a dish to stop orders for it. Changes show when a customer opens or refreshes the menu, with no restart.
 - `settings.json`: number of tables and kitchen password. Restart the app after changing it. Do not change `qrSecret` after printing cards, or every printed code stops working. Keep this file private.
 
-Orders are saved in the `data` folder for 30 days.
+On your own Mac, orders are saved in the `data` folder for 30 days.
 
 ## Before real customers use it
 
@@ -36,6 +36,13 @@ The app must run on an online hosting service, so that it works when your Mac is
 
 For whoever sets it up: start command `node server.js`, Node 18 or later, no packages to install. Set `DATA_DIR` to the disk's folder, and `PUBLIC_ADDRESS` to the https address. Run one copy only. `npm test` runs the checks.
 
-## The free test version on Render
+## The free online version
 
-The kitchen password and QR secret are kept in Render, under Environment, as `KITCHEN_PASSWORD` and `QR_SECRET`. The free plan sleeps after 15 quiet minutes and erases saved orders when it does, so use it for testing only.
+The app runs on Render. Its private settings are there, under Environment:
+
+- `KITCHEN_PASSWORD` and `QR_SECRET`
+- `SUPABASE_URL` and `SUPABASE_SECRET_KEY`, which connect the app to the database
+
+With the last two filled in, orders, customers and visits are saved in Supabase and stay there when Render restarts. The menu then also asks for an optional mobile number. Without them, orders are kept in a file that Render erases, and no number is asked for.
+
+`database-setup.sql` prepares a new Supabase project. To see your customers, open Supabase, then Table Editor, then `customers`. If someone asks to be removed, delete their row there: their visits go too, and their old orders stay without a number.
