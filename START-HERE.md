@@ -15,7 +15,7 @@ Customers do not install anything or sign in. They pay at the restaurant, becaus
 2. Unzip the app folder.
 3. Open the Terminal app. Type `cd ` (with a space after it), drag the app folder into the window, and press Return.
 4. In `settings.json`, fill in a `kitchenPassword` and a `qrSecret` (any long random text). They are blank here so that passwords are never stored on GitHub. Then type `node server.js` and press Return. If your Mac asks about incoming connections, choose Allow.
-5. In your browser, open http://localhost:3000/kitchen and type the kitchen password. Tap "Turn sound on".
+5. In your browser, open http://localhost:3000/kitchen and type the kitchen password. Tap the "Sound: off" button so that it says "Sound: on".
 6. In another tab, open http://localhost:3000/qr to see the table codes.
 7. Connect your phone to the same Wi-Fi as the Mac and scan one of the codes. Order something and watch the kitchen screen.
 
