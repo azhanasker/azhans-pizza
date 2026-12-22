@@ -32,13 +32,9 @@ h2 { font-size: 32px; line-height: 1.1; font-weight: 900; letter-spacing: -.02em
 .about { color: var(--soft); font-size: 16px; margin-top: 4px; }
 .small .title { display: block; } .small h3 { font-size: 18px; } .small .price { font-size: 18px; } .small .text { padding: 12px 12px 0; } .small .about { font-size: 15px; }
 .photo { position: relative; }
-.diet { display: inline-flex; align-items: center; gap: 7px; background: #fff; border-radius: 9px; padding: 6px 10px 6px 7px; font-size: 15px; line-height: 1; font-weight: 800; color: #c8102e; }
 .photo .diet { position: absolute; top: 10px; left: 10px; }
 .text > .diet { padding: 0 0 6px; }
-.diet i { width: 20px; height: 20px; border: 2px solid; border-radius: 4px; display: grid; place-items: center; }
-.diet i::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
 .row .diet { margin-left: 10px; padding: 0; font-size: 14px; vertical-align: -5px; }
-.diet.veg { color: #0f7a35; }
 .action { padding: 14px 16px 16px; } .small .action { padding: 12px; }
 .add, .gone { width: 100%; min-height: 56px; border-radius: 14px; font-size: 19px; font-weight: 800; }
 .add { background: var(--red); color: #fff; } .add:active, .bar button:active, .send:active { background: var(--deep); }
@@ -205,8 +201,12 @@ async function sendOrder(button) {
     await updateStatus();
     window.scrollTo({ top: 0 });
   } catch (err) {
-    if (err.status === 409) { await loadMenu().catch(() => {}); if (!count()) review.close(); }
-    drawReview(err.offline ? "We couldn't reach the kitchen. Check your connection, then tap Send again. It won't be sent twice." : err.message);
+    if (err.status === 409) { await loadMenu().catch(() => {}); }
+    if (!count()) { // everything they chose has just been switched off
+      review.close();
+      statusBox.prepend(el("div", { className: "order" }, el("h2", {}, "Please choose again"), el("p", {}, err.message)));
+      window.scrollTo({ top: 0 });
+    } else drawReview(err.offline ? "We couldn't reach the kitchen. Check your connection, then tap Send again. It won't be sent twice." : err.message);
   } finally { review.inert = false; }
 }
 

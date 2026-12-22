@@ -68,8 +68,33 @@ if (!getMenu()) {
   process.exit(1);
 }
 
-// ---------- Orders and customers: see store.js ----------
+// ---------- Orders, customers and menu changes: see store.js ----------
 const store = openStore(DATA_DIR);
+
+// menu.json plus what staff changed on the Menu page: dishes switched off, and dishes added.
+async function staffMenu() {
+  const changes = await store.menuChanges();
+  const base = getMenu();
+  const off = new Set(changes.filter((c) => !c.available).map((c) => c.name));
+  const sections = base.sections.map((s) => ({ ...s, items: s.items.map((i) => ({ ...i, available: !off.has(i.name) })) }));
+  const names = new Set(sections.flatMap((s) => s.items).map((i) => i.name));
+  for (const { id, name, section, price, veg, available } of changes) {
+    if (!section || names.has(name)) continue; // only a switch for a dish in menu.json
+    let place = sections.find((s) => s.name === section);
+    if (!place) sections.push(place = { name: section, items: [] });
+    place.items.push({ name, price, veg, available, photo: `added/${id}.jpg` });
+  }
+  return { ...base, sections };
+}
+
+// Customers never see a dish that is switched off, or a section with nothing in it.
+async function customerMenu() {
+  const full = await staffMenu();
+  const sections = full.sections
+    .map((s) => ({ ...s, items: s.items.filter((i) => i.available).map(({ available, ...item }) => item) }))
+    .filter((s) => s.items.length);
+  return { ...full, sections };
+}
 
 // ---------- Helpers ----------
 class Refusal extends Error {
@@ -97,13 +122,13 @@ async function requireKitchen(req) {
   throw new Refusal(401, "That password isn't right.");
 }
 
-function readBody(req) {
+function readBody(req, limit = 20000) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on("data", (c) => {
       size += c.length;
-      if (size > 20000) { reject(new Refusal(413, "That order is too big.")); req.resume(); return; }
+      if (size > limit) { reject(new Refusal(413, "That is too big to send.")); req.resume(); return; }
       chunks.push(c);
     });
     req.on("end", () => {
@@ -147,18 +172,18 @@ async function placeOrder(body) {
   if (already) return already;
 
   if (!Array.isArray(body.lines) || !body.lines.length || body.lines.length > 60) throw new Refusal(400, "Your order is empty.");
-  const items = new Map(getMenu().sections.flatMap((s) => s.items).map((i) => [i.name, i]));
+  const items = new Map((await staffMenu()).sections.flatMap((s) => s.items).map((i) => [i.name, i]));
   const seen = new Set();
   let cents = 0;
   const lines = body.lines.map((line) => {
     const item = items.get(line?.name);
-    if (!item || item.soldOut) throw new Refusal(409, `Sorry, ${item ? item.name : "one of your dishes"} is no longer available. Please check your order.`);
+    if (!item || item.soldOut || !item.available) throw new Refusal(409, `Sorry, ${item ? item.name : "one of your dishes"} is no longer available. Please check your order.`);
     if (!Number.isInteger(line.qty) || line.qty < 1 || line.qty > 20 || seen.has(item.name)) throw new Refusal(400, "Please choose between 1 and 20 of each dish.");
     seen.add(item.name);
     cents += Math.round(item.price * 100) * line.qty;
     return { name: item.name, qty: line.qty, price: item.price };
   });
-  // Prices always come from the menu file, never from the phone.
+  // Prices always come from the menu, never from the phone.
   const total = cents / 100;
   if (body.total !== total) throw new Refusal(409, "A price has just changed. Please check the new total and order again.");
 
@@ -172,9 +197,32 @@ async function placeOrder(body) {
 }
 
 // Turns a database failure into a message people can act on.
-const saved = (work) => work.catch(() => {
+const saved = (work) => work.catch((err) => {
+  if (err instanceof Refusal) throw err;
   throw new Refusal(503, "We couldn't save that. Please try again, or tell a member of staff.");
 });
+
+// ---------- Adding a dish ----------
+async function addDish(body) {
+  const name = String(body.name || "").replace(/\s+/g, " ").trim();
+  if (!name || name.length > 60) throw new Refusal(400, "Please give the item a name of up to 60 letters.");
+  const { price, veg } = body;
+  if (typeof price !== "number" || !(price > 0 && price <= 100000) || Math.abs(price * 100 - Math.round(price * 100)) > 1e-6) {
+    throw new Refusal(400, "Please give a price in rupees, such as 249.");
+  }
+  if (typeof veg !== "boolean") throw new Refusal(400, "Please choose veg or non-veg.");
+  const photo = Buffer.from(String(body.photo || ""), "base64");
+  if (photo.length < 100 || photo.readUIntBE(0, 3) !== 0xffd8ff) throw new Refusal(400, "Please choose a photo.");
+
+  const { sections } = await staffMenu();
+  if (!sections.some((s) => s.name === body.section)) throw new Refusal(400, "Please choose where it goes on the menu.");
+  const taken = new Refusal(409, `"${name}" is already on the menu. Please use another name.`);
+  if (sections.some((s) => s.items.some((i) => i.name.toLowerCase() === name.toLowerCase()))) throw taken;
+  await saved(store.addItem({ name, price, veg, section: body.section, photo }).catch((err) => {
+    if (err.code === "23505") throw taken;
+    throw err;
+  }));
+}
 
 // ---------- What each web address does ----------
 async function api(req, url) {
@@ -182,7 +230,9 @@ async function api(req, url) {
 
   if (route === "GET /api/menu") {
     const table = readTable(url.searchParams.get("table"));
-    return { table, menu: getMenu(), photoVersion, askPhone: store.keepsCustomers, version: pageVersion + menuStamp };
+    const shown = await customerMenu();
+    const version = pageVersion + crypto.createHash("sha256").update(JSON.stringify(shown)).digest("hex").slice(0, 12);
+    return { table, menu: shown, photoVersion, askPhone: store.keepsCustomers, version };
   }
   if (route === "POST /api/orders") return customerView(await placeOrder(await readBody(req)));
   if (route === "GET /api/orders") {
@@ -191,7 +241,10 @@ async function api(req, url) {
   }
 
   // Says only whether the database works, so it is safe for anyone to see.
-  if (route === "GET /api/health") return { database: await store.health() };
+  if (route === "GET /api/health") {
+    await store.menuChanges();
+    return { database: await store.health(), menuPage: store.menuProblem() || "ready" };
+  }
 
   if (route === "GET /api/kitchen") {
     await requireKitchen(req);
@@ -213,6 +266,18 @@ async function api(req, url) {
     if (!(await saved(store.setStatus(String(id), status)))) throw new Refusal(404, "That order wasn't found.");
     return { ok: true };
   }
+  if (url.pathname.startsWith("/api/staff/menu")) {
+    await requireKitchen(req);
+    if (route === "POST /api/staff/menu/available") {
+      const { name, available } = await readBody(req);
+      const known = (await staffMenu()).sections.some((s) => s.items.some((i) => i.name === name));
+      if (!known || typeof available !== "boolean") throw new Refusal(404, "That item isn't on the menu any more. Please refresh this page.");
+      await saved(store.setAvailable(name, available));
+    } else if (route === "POST /api/staff/menu/items") {
+      await addDish(await readBody(req, 1000000));
+    } else if (route !== "GET /api/staff/menu") throw new Refusal(404, "Not found.");
+    return { menu: await staffMenu(), photoVersion, problem: store.menuProblem() };
+  }
   if (route === "GET /api/tables") {
     await requireKitchen(req);
     const host = req.headers.host || "";
@@ -228,7 +293,7 @@ async function api(req, url) {
   throw new Refusal(404, "Not found.");
 }
 
-const pages = { "/": "home.html", "/kitchen": "kitchen.html", "/qr": "qr.html" };
+const pages = { "/": "home.html", "/kitchen": "kitchen.html", "/qr": "qr.html", "/menu": "menu.html" };
 const files = { "/style.css": "text/css", "/common.js": "text/javascript", "/qrcode.js": "text/javascript" };
 
 function send(res, status, type, body, cache = "no-store") {
@@ -251,6 +316,12 @@ const server = http.createServer(async (req, res) => {
       const file = path.join(PHOTO_DIR, photo[1]);
       if (!fs.existsSync(file)) return send(res, 404, "text/plain", "Photo not found.");
       return send(res, 200, "image/jpeg", fs.readFileSync(file), "public, max-age=86400");
+    }
+    const added = /^\/photos\/added\/(\d{1,15})\.jpg$/.exec(url.pathname);
+    if (added) {
+      const image = await store.photo(Number(added[1]));
+      if (!image) return send(res, 404, "text/plain", "Photo not found.");
+      return send(res, 200, "image/jpeg", image, "public, max-age=86400");
     }
     const page = url.pathname.startsWith("/t/") ? "order.html" : pages[url.pathname];
     const file = page || (files[url.pathname] && url.pathname.slice(1));

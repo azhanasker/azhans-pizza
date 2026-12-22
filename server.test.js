@@ -50,6 +50,9 @@ test("customers can't open staff pages' data", async () => {
   assert.equal((await get("/api/kitchen")).status, 401);
   assert.equal((await get("/api/tables")).status, 401);
   assert.equal((await post("/api/kitchen/status", { id: "x", status: "done" })).status, 401);
+  assert.equal((await get("/api/staff/menu")).status, 401);
+  assert.equal((await post("/api/staff/menu/available", { name: "Soup", available: false })).status, 401);
+  assert.equal((await post("/api/staff/menu/items", {})).status, 401);
   assert.equal((await fetch(site + "/settings.json")).status, 404);
   assert.equal((await fetch(site + "/data/orders.json")).status, 404);
 });
@@ -74,4 +77,34 @@ test("one table can't flood the kitchen", async () => {
   for (let i = 0; i < 11; i++) results.push((await post("/api/orders", order(`f${i}x`, { table: key(3) }))).status);
   assert.equal(results[9], 200);
   assert.equal(results[10], 429);
+});
+test("a dish switched off disappears for customers, also after a restart", async () => {
+  const names = async () => (await get("/api/menu?table=" + key(1))).body.menu.sections.flatMap((s) => s.items).map((i) => i.name);
+  const flip = (name, available) => post("/api/staff/menu/available", { name, available }, staff);
+  assert.equal((await flip("Soup", false)).status, 200);
+  assert.deepEqual(await names(), ["Bread", "Fish"]);
+  const refused = await post("/api/orders", order("g1", { table: key(4) }));
+  assert.equal(refused.status, 409);
+  assert.match(refused.body.error, /Soup/);
+  await stop(); await start();
+  assert.deepEqual(await names(), ["Bread", "Fish"]);
+  await flip("Soup", true);
+  assert.deepEqual(await names(), ["Soup", "Bread", "Fish"]);
+  assert.equal((await flip("Nothing", false)).status, 404);
+});
+test("staff can add a dish, and mistakes are refused", async () => {
+  const photo = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(200)]);
+  const dish = { name: "Cake", price: 49.5, veg: true, section: "Food", photo: photo.toString("base64") };
+  const add = async (extra) => (await post("/api/staff/menu/items", { ...dish, ...extra }, staff)).status;
+  for (const wrong of [{ name: " " }, { price: 0 }, { price: "49" }, { veg: undefined }, { photo: "aGVsbG8=" }, { section: "Shoes" }]) assert.equal(await add(wrong), 400);
+  assert.equal(await add({ name: "soup" }), 409);
+  assert.equal(await add(), 200);
+  assert.equal(await add(), 409);
+  await stop(); await start();
+  const cake = (await get("/api/menu?table=" + key(1))).body.menu.sections[0].items.find((i) => i.name === "Cake");
+  assert.equal(cake.price, 49.5);
+  assert.equal(cake.veg, true);
+  const image = await fetch(`${site}/photos/${cake.photo}`);
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), photo);
+  assert.equal((await post("/api/orders", order("h1", { table: key(5), total: 99, lines: [{ name: "Cake", qty: 2 }] }))).status, 200);
 });

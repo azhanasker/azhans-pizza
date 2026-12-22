@@ -23,6 +23,16 @@ To stop the app, click the Terminal window and press Control and C together.
 
 Codes printed from your Mac are only for testing. Print the real cards once the app has its own web address.
 
+## The staff Menu page
+
+Open `/menu` on your site, or tap "Menu" on the kitchen screen, and type the kitchen password.
+
+- Switch an item off to hide it from customers, and on to bring it back. Menus already open on phones catch up within about a minute, and an order for a hidden item is refused.
+- "Add a new item" at the bottom takes a name, a price, veg or non-veg, and a photo from your phone.
+- To correct or delete an item you added, open Supabase, then Table Editor, then `menu_items`. Change or delete its row there. The app notices within about 15 seconds.
+
+If the page says that one step is left, run `database-setup.sql` in Supabase's SQL Editor. Running it again never deletes anything.
+
 ## Files you may want to change
 
 - `menu.json`: restaurant name, currency, dishes and prices. Add `"soldOut": true` to a dish to stop orders for it. Changes show when a customer opens or refreshes the menu, with no restart.
@@ -43,6 +53,6 @@ The app runs on Render. Its private settings are there, under Environment:
 - `KITCHEN_PASSWORD` and `QR_SECRET`
 - `SUPABASE_URL` and `SUPABASE_SECRET_KEY`, which connect the app to the database
 
-With the last two filled in, orders, customers and visits are saved in Supabase and stay there when Render restarts. The menu then also asks for an optional mobile number. Without them, orders are kept in a file that Render erases, and no number is asked for.
+With the last two filled in, orders, customers, visits and changes from the Menu page are saved in Supabase and stay there when Render restarts. The menu then also asks for an optional mobile number. Without them, orders are kept in a file that Render erases, and no number is asked for.
 
 `database-setup.sql` prepares a new Supabase project. To see your customers, open Supabase, then Table Editor, then `customers`. If someone asks to be removed, delete their row there: their visits go too, and their old orders stay without a number.

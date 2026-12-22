@@ -109,3 +109,70 @@ revoke execute on function public.order_for_app(public.orders), public.place_ord
   public.set_order_status(text, text), public.recent_orders() from public, anon, authenticated;
 grant execute on function public.order_for_app(public.orders), public.place_order(jsonb),
   public.set_order_status(text, text), public.recent_orders() to service_role;
+
+-- ---------- The staff Menu page ----------
+-- One row per dish that was switched off or added. Dishes from the menu.json file have no section or price here.
+create table if not exists public.menu_items (
+  id bigint generated always as identity primary key,
+  name text not null unique,
+  available boolean not null default true,
+  section text,
+  price numeric,
+  veg boolean,
+  created_at timestamptz not null default now(),
+  check (section is null or (price is not null and price >= 0 and veg is not null))
+);
+create table if not exists public.menu_photos (
+  item_id bigint primary key references public.menu_items (id) on delete cascade,
+  jpeg_base64 text not null
+);
+alter table public.menu_items enable row level security;
+alter table public.menu_photos enable row level security;
+revoke all on public.menu_items, public.menu_photos from anon, authenticated;
+grant select, insert, update, delete on public.menu_items, public.menu_photos to service_role;
+
+create or replace function public.menu_changes() returns jsonb
+language sql stable set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'name', i.name, 'available', i.available,
+    'section', i.section, 'price', i.price, 'veg', i.veg) order by i.id), '[]'::jsonb)
+  from public.menu_items i;
+$$;
+
+create or replace function public.set_item_available(item_name text, is_available boolean) returns jsonb
+language plpgsql set search_path = '' as $$
+begin
+  insert into public.menu_items (name, available) values (item_name, is_available)
+  on conflict (name) do update set available = excluded.available;
+  return public.menu_changes();
+end;
+$$;
+
+create or replace function public.add_menu_item(new_item jsonb, photo_base64 text) returns jsonb
+language plpgsql set search_path = '' as $$
+declare
+  new_id bigint;
+begin
+  insert into public.menu_items as i (name, section, price, veg)
+  values (new_item ->> 'name', new_item ->> 'section', (new_item ->> 'price')::numeric, (new_item ->> 'veg')::boolean)
+  -- A leftover switch of a dish that is no longer in menu.json may be reused. An added dish is never overwritten.
+  on conflict (name) do update set available = true, section = excluded.section, price = excluded.price, veg = excluded.veg
+    where i.section is null
+  returning i.id into new_id;
+  if new_id is null then raise unique_violation using message = 'That name is taken'; end if;
+  insert into public.menu_photos (item_id, jpeg_base64) values (new_id, photo_base64);
+  return public.menu_changes();
+end;
+$$;
+
+create or replace function public.menu_photo(photo_item bigint) returns text
+language sql stable set search_path = '' as $$
+  select p.jpeg_base64 from public.menu_photos p where p.item_id = photo_item;
+$$;
+
+revoke execute on function public.menu_changes(), public.set_item_available(text, boolean),
+  public.add_menu_item(jsonb, text), public.menu_photo(bigint) from public, anon, authenticated;
+grant execute on function public.menu_changes(), public.set_item_available(text, boolean),
+  public.add_menu_item(jsonb, text), public.menu_photo(bigint) to service_role;
+
+-- Tells Supabase to notice the new functions straight away.
+notify pgrst, 'reload schema';
