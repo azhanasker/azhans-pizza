@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Table QR codes</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+.intro { padding: 20px; max-width: 760px; display: grid; gap: 12px; justify-items: start; }
+.warn { background: var(--yellow); padding: 12px 16px; border-radius: 10px; font-weight: 600; overflow-wrap: anywhere; }
+#cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; padding: 0 20px 30px; }
+.card { border: 2px solid var(--ink); border-radius: 16px; overflow: hidden; text-align: center; break-inside: avoid; }
+.card h2 { background: var(--yellow); font-size: 34px; padding: 10px; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.card svg { display: block; width: 82%; height: auto; margin: 10px auto 0; }
+.card p { padding: 4px 12px; font-weight: 600; } .card a { display: inline-block; padding: 6px 0 14px; color: var(--ink); font-size: 15px; }
+@media print { .intro, .card a { display: none; } #cards { grid-template-columns: 1fr 1fr; padding: 0; } .card p:last-of-type { padding-bottom: 14px; } }
+</style>
+</head>
+<body>
+<div id="screen" hidden>
+  <div class="intro">
+    <h1>Table QR codes</h1>
+    <p class="warn" id="warn" hidden></p>
+    <p>Print this page, cut out the cards, and put each one on its own table.</p>
+    <button class="primary" onclick="print()">Print the cards</button>
+  </div>
+  <main id="cards"></main>
+</div>
+<script src="/common.js"></script>
+<script src="/qrcode.js"></script>
+<script>
+function open(data) {
+  document.getElementById("screen").hidden = false;
+  if (!data.base.startsWith("https://")) {
+    const warn = document.getElementById("warn");
+    warn.hidden = false;
+    warn.textContent = `These codes are for testing. They point to ${data.base}, which only works on the same Wi-Fi as this computer. Print the final cards after the app is online.`;
+  }
+  document.getElementById("cards").append(...data.tables.map((t) => {
+    const code = qrcode(0, "M");
+    code.addData(t.link);
+    code.make();
+    const card = el("article", { className: "card" }, el("h2", {}, `Table ${t.number}`));
+    card.insertAdjacentHTML("beforeend", code.createSvgTag({ cellSize: 4, margin: 16, scalable: true }));
+    card.append(el("p", {}, "Scan to see the menu and order"), el("p", {}, data.restaurant), el("a", { href: t.link, target: "_blank" }, "Open this table's menu"));
+    return card;
+  }));
+}
+staffCall("/api/tables").then(open).catch(() => askPassword("/api/tables", open));
+</script>
+</body></html>
