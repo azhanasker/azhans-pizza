@@ -5,43 +5,57 @@
 <title>Menu</title>
 <link rel="stylesheet" href="/style.css">
 <style>
-body { padding-bottom: 110px; }
-.wrap { max-width: 640px; margin: 0 auto; padding: 0 18px; }
-header { background: var(--yellow); overflow: hidden; }
-header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 176px; }
-header h1 { font-size: clamp(30px, 9vw, 44px); line-height: 1.05; font-weight: 800; letter-spacing: -.02em; }
-header p { font-size: 19px; font-weight: 700; margin-top: 10px; }
-header svg { flex: 0 0 150px; margin-right: -46px; }
-nav { position: sticky; top: 0; background: #fff; border-bottom: 1px solid var(--line); z-index: 1; }
-nav .wrap { display: flex; gap: 22px; overflow-x: auto; scrollbar-width: none; }
-nav a { flex: none; padding: 12px 0; color: var(--ink); font-weight: 600; text-decoration: none; }
-section { padding-top: 26px; scroll-margin-top: 44px; }
-h2 { font-size: 25px; line-height: 1.15; font-weight: 800; }
-.item { display: flex; gap: 14px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--line); }
-.item > div:first-child { flex: 1; }
-.item h3 { font-size: 18px; line-height: 1.3; }
-.item p { color: var(--soft); font-size: 15px; }
-.item .price { color: var(--ink); font-size: 16px; font-weight: 600; margin-top: 3px; }
-.mark { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--red); border-radius: 3px; margin-right: 8px; vertical-align: -1px; position: relative; }
-.mark::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: var(--red); }
+:root { --red: #d3201a; --deep: #a3130e; --tint: #fdf0ee; }
+body { padding-bottom: 120px; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+header { background: var(--red); color: #fff; overflow: hidden; }
+header .wrap { position: relative; min-height: 236px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 16px; }
+header h1 { font-size: clamp(42px, 13vw, 76px); line-height: .95; font-weight: 900; letter-spacing: -.035em; max-width: 5.2em; width: min-content; position: relative; z-index: 1; }
+header p { background: #fff; color: var(--red); font-size: 19px; font-weight: 800; padding: 6px 16px; border-radius: 99px; position: relative; z-index: 1; }
+header img { position: absolute; top: 50%; left: calc(55vw + 10px); width: 268px; height: 268px; transform: translateY(-50%); border-radius: 50%; object-fit: cover; }
+@media (min-width: 620px) { header img { left: auto; right: 24px; } }
+nav { position: sticky; top: 0; background: #fff; border-bottom: 1px solid var(--line); z-index: 2; }
+nav .wrap { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-top: 8px; padding-bottom: 8px; }
+nav a { flex: none; display: flex; align-items: center; min-height: 48px; padding: 0 20px; border-radius: 99px; background: var(--tint); color: var(--deep); font-weight: 800; text-decoration: none; }
+section { padding-top: 28px; scroll-margin-top: 60px; }
+h2 { font-size: 32px; line-height: 1.1; font-weight: 900; letter-spacing: -.02em; }
+.cards { display: grid; gap: 20px; margin-top: 16px; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); }
+.cards.small { gap: 14px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.item { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 20px; overflow: hidden; background: #fff; }
+.photo { aspect-ratio: 3 / 2; background: var(--tint); }
+.small .photo { aspect-ratio: 1; }
+.photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.text { padding: 14px 16px 0; flex: 1; }
+.title { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.item h3 { font-size: 22px; line-height: 1.2; font-weight: 800; }
+.price { font-size: 22px; font-weight: 800; color: var(--red); }
+.about { color: var(--soft); font-size: 16px; margin-top: 4px; }
+.small .title { display: block; } .small h3 { font-size: 18px; } .small .price { font-size: 18px; } .small .text { padding: 12px 12px 0; } .small .about { font-size: 15px; }
+.mark { display: inline-block; width: 15px; height: 15px; border: 2px solid #8c2f12; border-radius: 3px; margin-right: 8px; vertical-align: -1px; position: relative; }
+.mark::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: #8c2f12; }
 .mark.veg { border-color: var(--green); } .mark.veg::after { background: var(--green); }
-.sold { opacity: .6; }
-.add { background: var(--ink); color: #fff; }
-.qty { display: flex; align-items: center; background: var(--yellow); border-radius: 10px; }
-.qty button { background: none; width: 44px; padding: 0; font-size: 22px; }
-.qty b { min-width: 22px; text-align: center; }
-.bar { position: fixed; inset: auto 0 0; background: #fff; border-top: 1px solid var(--line); padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); }
-.bar button, .send { width: 100%; min-height: 54px; font-size: 18px; }
-.bar button { display: flex; justify-content: space-between; align-items: center; }
-dialog { border: 0; padding: 0; width: 100%; max-width: 640px; max-height: 92dvh; margin: auto auto 0; border-radius: 18px 18px 0 0; color: var(--ink); background: #fff; }
-dialog::backdrop { background: rgb(28 23 19 / .6); }
-dialog .inside { padding: 20px 18px calc(20px + env(safe-area-inset-bottom)); display: grid; gap: 14px; }
-.top { display: flex; justify-content: space-between; align-items: center; }
-.top button { background: #f1ece7; }
-.total { display: flex; justify-content: space-between; font-size: 21px; font-weight: 800; }
-textarea { font: inherit; width: 100%; padding: 12px; border: 2px solid var(--line); border-radius: 10px; color: var(--ink); background: #fff; resize: vertical; }
-.order { background: #f7f2ec; border-radius: 14px; padding: 16px; margin-top: 18px; }
-.order h2 { font-size: 21px; } .order p { margin-top: 4px; }
+.action { padding: 14px 16px 16px; } .small .action { padding: 12px; }
+.add, .gone { width: 100%; min-height: 56px; border-radius: 14px; font-size: 19px; font-weight: 800; }
+.add { background: var(--red); color: #fff; } .add:active, .bar button:active, .send:active { background: var(--deep); }
+.gone { display: grid; place-items: center; background: #efebe8; color: var(--soft); }
+.sold .photo img { filter: grayscale(1); opacity: .55; }
+.qty { display: flex; align-items: center; justify-content: space-between; min-height: 56px; border: 2px solid var(--red); border-radius: 14px; overflow: hidden; background: #fff; }
+.qty button { width: 56px; min-height: 52px; padding: 0; border-radius: 0; background: var(--tint); color: var(--red); font-size: 28px; line-height: 1; }
+.qty b { flex: 1; min-width: 40px; text-align: center; font-size: 21px; }
+.bar { position: fixed; inset: auto 0 0; z-index: 3; background: #fff; border-top: 1px solid var(--line); padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); }
+.bar button, .send { width: 100%; min-height: 62px; font-size: 20px; font-weight: 800; border-radius: 16px; }
+.bar button { display: flex; justify-content: space-between; align-items: center; padding: 0 20px; }
+dialog { border: 0; padding: 0; width: 100%; max-width: 640px; max-height: 92dvh; margin: auto auto 0; border-radius: 24px 24px 0 0; color: var(--ink); background: #fff; }
+dialog::backdrop { background: rgb(60 8 5 / .6); }
+dialog .inside { padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); display: grid; gap: 14px; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 12px; } .top h2 { font-size: 26px; }
+.top button { background: var(--tint); color: var(--deep); min-height: 48px; }
+.row { display: flex; gap: 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.row > div:first-child { flex: 1; } .row h3 { font-size: 19px; line-height: 1.25; } .row p { color: var(--soft); } .row .qty { flex: none; }
+.total { display: flex; justify-content: space-between; font-size: 24px; font-weight: 900; }
+textarea { font: inherit; width: 100%; padding: 12px; border: 2px solid var(--line); border-radius: 12px; color: var(--ink); background: #fff; resize: vertical; }
+.order { background: var(--tint); border-radius: 20px; padding: 18px; margin-top: 18px; }
+.order h2 { font-size: 24px; color: var(--deep); } .order p { margin-top: 4px; }
 .message { padding: 18vh 18px; text-align: center; font-size: 19px; }
 </style>
 </head>
@@ -53,7 +67,9 @@ textarea { font: inherit; width: 100%; padding: 12px; border: 2px solid var(--li
 const table = location.pathname.slice(3);
 const page = document.getElementById("page");
 const review = document.getElementById("review");
-const pizza = `<svg viewBox="0 0 150 150" width="150" height="150" aria-hidden="true"><circle cx="75" cy="75" r="73" fill="#a85a1c"/><circle cx="75" cy="75" r="67" fill="#e09a45"/><circle cx="75" cy="75" r="58" fill="#c4261a"/><circle cx="75" cy="75" r="54" fill="#ffe08a"/><g fill="#c4261a"><circle cx="50" cy="50" r="11"/><circle cx="92" cy="42" r="11"/><circle cx="40" cy="88" r="11"/><circle cx="76" cy="78" r="11"/><circle cx="78" cy="114" r="11"/><circle cx="110" cy="84" r="11"/></g><g fill="#17713b"><ellipse cx="70" cy="56" rx="9" ry="4" transform="rotate(35 70 56)"/><ellipse cx="58" cy="102" rx="9" ry="4" transform="rotate(-40 58 102)"/><ellipse cx="94" cy="64" rx="9" ry="4" transform="rotate(-25 94 64)"/></g></svg>`;
+
+// A photo that is missing simply leaves its space plain.
+const photo = (name, props) => el("img", { alt: "", onerror: (e) => e.target.remove(), ...props, src: "/photos/" + name });
 
 let menu, tableNumber;
 let cart = store.get("cart-" + table, {});       // dish name -> how many
@@ -97,19 +113,21 @@ function drawMenu() {
   document.title = menu.restaurant;
   controls.clear();
   const header = el("header", {}, el("div", { className: "wrap" },
-    el("div", {}, el("h1", {}, menu.restaurant), el("p", {}, `Table ${tableNumber}`))));
-  header.firstChild.insertAdjacentHTML("beforeend", pizza);
-  const sections = menu.sections.map((s, i) => el("section", { id: "s" + i }, el("h2", {}, s.name), ...s.items.map((item) => {
-    const box = el("div");
-    if (!item.soldOut) controls.set(item.name, box); else box.textContent = "Sold out";
-    const isVeg = typeof item.veg === "boolean";
-    return el("div", { className: "item" + (item.soldOut ? " sold" : "") },
-      el("div", {},
-        el("h3", {}, isVeg && el("span", { className: "mark" + (item.veg ? " veg" : ""), role: "img", "aria-label": item.veg ? "Vegetarian" : "Non-vegetarian" }), item.name),
-        item.about && el("p", {}, item.about),
-        el("p", { className: "price" }, money(item.price))),
-      box);
-  })));
+    el("h1", {}, menu.restaurant), el("p", {}, `Table ${tableNumber}`), menu.photo && photo(menu.photo)));
+  const sections = menu.sections.map((s, i) => el("section", { id: "s" + i }, el("h2", {}, s.name),
+    el("div", { className: "cards" + (s.smallCards ? " small" : "") }, ...s.items.map((item) => {
+      const box = el("div", { className: "action" });
+      if (item.soldOut) box.append(el("div", { className: "gone" }, "Sold out")); else controls.set(item.name, box);
+      const isVeg = typeof item.veg === "boolean";
+      return el("article", { className: "item" + (item.soldOut ? " sold" : "") },
+        item.photo && el("div", { className: "photo" }, photo(item.photo, { loading: "lazy" })),
+        el("div", { className: "text" },
+          el("div", { className: "title" },
+            el("h3", {}, isVeg && el("span", { className: "mark" + (item.veg ? " veg" : ""), role: "img", "aria-label": item.veg ? "Vegetarian" : "Non-vegetarian" }), item.name),
+            el("p", { className: "price" }, money(item.price))),
+          item.about && el("p", { className: "about" }, item.about)),
+        box);
+    }))));
   page.replaceChildren(header,
     el("nav", { "aria-label": "Menu sections" }, el("div", { className: "wrap" }, ...menu.sections.map((s, i) => el("a", { href: "#s" + i }, s.name)))),
     el("div", { className: "wrap" }, statusBox, ...sections), bar);
@@ -123,7 +141,7 @@ function drawReview(problem = "") {
   const send = el("button", { className: "primary send", onclick: () => sendOrder(send) }, "Send to kitchen");
   review.replaceChildren(el("div", { className: "inside" },
     el("div", { className: "top" }, el("h2", {}, `Table ${tableNumber}, your order`), el("button", { onclick: () => review.close() }, "Close")),
-    el("div", {}, ...chosen().map((i) => el("div", { className: "item" },
+    el("div", {}, ...chosen().map((i) => el("div", { className: "row" },
       el("div", {}, el("h3", {}, i.name), el("p", {}, money(i.price * cart[i.name]))), stepper(i.name)))),
     el("div", {}, el("label", { htmlFor: "note" }, "Allergies or requests"), noteBox),
     el("div", { className: "total" }, el("span", {}, "Total"), el("span", {}, money(total()))),
