@@ -32,7 +32,7 @@ const store = {
 // ---------- Password for the kitchen screen and the QR page ----------
 const staffCall = (address, options = {}) => call(address, {
   ...options,
-  headers: { "x-kitchen-password": encodeURIComponent(store.get("kitchenPassword", window.typedPassword || "")) },
+  headers: { ...options.headers, "x-kitchen-password": encodeURIComponent(store.get("kitchenPassword", window.typedPassword || "")) },
 });
 
 // Shows the password box, then calls onOpen with the first good answer.

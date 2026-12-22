@@ -13,11 +13,13 @@ const menuText = JSON.stringify({ restaurant: "Test", currency: "₹", sections:
 const port = 3987;
 const site = `http://localhost:${port}`;
 const staff = { "x-kitchen-password": "secret" };
+const owner = { ...staff, "x-owner-pin": "482913" };
+let pin = "482913";
 let app, tables;
 
 async function start() {
   app = spawn(process.execPath, [path.join(__dirname, "server.js")], {
-    env: { ...process.env, PORT: port, DATA_DIR: dir, MENU_FILE: menuFile, KITCHEN_PASSWORD: "secret", QR_SECRET: "test" },
+    env: { ...process.env, PORT: port, DATA_DIR: dir, MENU_FILE: menuFile, KITCHEN_PASSWORD: "secret", QR_SECRET: "test", OWNER_PIN: pin },
   });
   await new Promise((resolve) => app.stdout.once("data", resolve));
 }
@@ -111,8 +113,8 @@ test("staff can add a dish, and mistakes are refused", async () => {
 });
 test("staff can edit and delete any dish, and past orders keep what was ordered", async () => {
   const menu = async () => (await get("/api/menu?table=" + key(1))).body.menu.sections.flatMap((s) => s.items);
-  const save = async (body) => (await post("/api/staff/menu/items", { price: 12, veg: true, section: "Food", ...body }, staff)).status;
-  const remove = async (name) => (await post("/api/staff/menu/delete", { name }, staff)).status;
+  const save = async (body) => (await post("/api/staff/menu/items", { price: 12, veg: true, section: "Food", ...body }, owner)).status;
+  const remove = async (name) => (await post("/api/staff/menu/delete", { name }, owner)).status;
   const before = (await get("/api/kitchen", staff)).body;
 
   assert.equal(await save({ was: "Soup", name: "Tomato soup", about: "Hot" }), 200);
@@ -133,4 +135,27 @@ test("staff can edit and delete any dish, and past orders keep what was ordered"
   assert.equal(await save({ name: "Bread", photo: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(200)]).toString("base64") }), 200);
   assert.deepEqual((await menu()).map((i) => [i.name, i.price]), [["Fish", 9], ["Bread", 12]]);
   assert.deepEqual((await get("/api/kitchen", staff)).body.open, before.open);
+});
+test("editing and deleting need the owner PIN, switches and adding don't", async () => {
+  const edit = (headers) => post("/api/staff/menu/items", { was: "Fish", name: "Fish", price: 1, veg: false, section: "Food" }, headers);
+  const remove = (headers) => post("/api/staff/menu/delete", { name: "Fish" }, headers);
+  const wrong = { ...staff, "x-owner-pin": "111111" };
+  assert.equal((await post("/api/staff/menu/available", { name: "Fish", available: true }, staff)).status, 200);
+  assert.equal((await edit(staff)).status, 403);
+  assert.match((await remove(wrong)).body.error, /Wrong owner PIN/);
+  assert.equal((await remove({ "x-owner-pin": pin })).status, 401); // the PIN alone is not enough
+  assert.equal((await post("/api/staff/menu/owner", {}, owner)).status, 200); // a right PIN starts the count again
+  for (let i = 0; i < 4; i++) assert.equal((await remove(wrong)).status, 403);
+  assert.equal((await remove(wrong)).status, 429);
+  assert.equal((await remove(owner)).status, 429); // paused, even for the right PIN
+  const fish = (await get("/api/staff/menu", staff)).body.menu.sections[0].items.find((i) => i.name === "Fish");
+  assert.equal(fish.price, 9);
+
+  for (const bad of ["", "12", "abcd"]) { // not set up properly: locked, never open
+    await stop(); pin = bad; await start();
+    const answer = await remove({ ...staff, "x-owner-pin": bad });
+    assert.equal(answer.status, 403);
+    assert.match(answer.body.error, /OWNER_PIN/);
+    assert.equal((await post("/api/staff/menu/available", { name: "Fish", available: true }, staff)).status, 200);
+  }
 });

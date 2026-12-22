@@ -21,6 +21,9 @@ const pageVersion = crypto.createHash("sha256").update(fs.readFileSync(path.join
 const settings = JSON.parse(fs.readFileSync(path.join(__dirname, "settings.json"), "utf8"));
 const kitchenPassword = process.env.KITCHEN_PASSWORD || settings.kitchenPassword;
 const qrSecret = process.env.QR_SECRET || settings.qrSecret;
+const ownerPin = (process.env.OWNER_PIN || "").trim(); // only ever kept in Render's settings, never in a file here
+const ownerPinProblem = /^\d{4,12}$/.test(ownerPin) ? ""
+  : `Editing and deleting are locked. ${ownerPin ? "OWNER_PIN in Render must be 4 to 12 digits, with nothing else." : "Add OWNER_PIN in Render first."}`;
 const publicAddress = (process.env.PUBLIC_ADDRESS || settings.publicAddress || "").replace(/\/+$/, "");
 const tableCount = Number(settings.numberOfTables);
 if (!kitchenPassword || !qrSecret || !Number.isInteger(tableCount) || tableCount < 1) {
@@ -137,6 +140,25 @@ async function requireKitchen(req) {
   if (safeEqual(req.headers["x-kitchen-password"] || "", encodeURIComponent(kitchenPassword))) return;
   await new Promise((r) => setTimeout(r, 700)); // slows down guessing
   throw new Refusal(401, "That password isn't right.");
+}
+
+// Editing and deleting also need the owner's PIN. A PIN is short, so guessing stops after a few tries.
+const PIN_TRIES = 5;
+const PIN_PAUSE = 5 * 60 * 1000;
+let wrongPins = 0;
+let pinPausedUntil = 0;
+function requireOwner(req) {
+  if (ownerPinProblem) throw new Refusal(403, ownerPinProblem);
+  const wait = Math.ceil((pinPausedUntil - Date.now()) / 60000);
+  if (wait > 0) throw new Refusal(429, `Too many wrong PINs. Please try again in ${wait} minute${wait === 1 ? "" : "s"}.`);
+  if (safeEqual(req.headers["x-owner-pin"] || "", ownerPin)) { wrongPins = 0; return; }
+  if (++wrongPins >= PIN_TRIES) {
+    wrongPins = 0;
+    pinPausedUntil = Date.now() + PIN_PAUSE;
+    throw new Refusal(429, "Wrong owner PIN. That was too many tries, so please wait 5 minutes.");
+  }
+  const left = PIN_TRIES - wrongPins;
+  throw new Refusal(403, `Wrong owner PIN. Nothing was changed. ${left} ${left === 1 ? "try" : "tries"} left.`);
 }
 
 function readBody(req, limit = 20000) {
@@ -268,7 +290,7 @@ async function api(req, url) {
   // Says only whether the database works, so it is safe for anyone to see.
   if (route === "GET /api/health") {
     await store.menuChanges();
-    return { database: await store.health(), menuPage: store.menuProblem() || "ready" };
+    return { database: await store.health(), menuPage: store.menuProblem() || "ready", ownerPin: ownerPinProblem || "ready" };
   }
 
   if (route === "GET /api/kitchen") {
@@ -302,13 +324,19 @@ async function api(req, url) {
       if (typeof available !== "boolean") throw new Refusal(400, "Please choose on or off.");
       await saved(store.setAvailable(name, available));
     } else if (route === "POST /api/staff/menu/delete") {
+      requireOwner(req);
       const { name } = await readBody(req);
       await onMenu(name);
       await saved(store.deleteItem(name));
     } else if (route === "POST /api/staff/menu/items") {
-      await saveDish(await readBody(req, 1000000));
+      const body = await readBody(req, 1000000);
+      if (body.was) requireOwner(req); // adding a new dish needs only the kitchen password
+      await saveDish(body);
+    } else if (route === "POST /api/staff/menu/owner") {
+      requireOwner(req);
+      return { ok: true };
     } else if (route !== "GET /api/staff/menu") throw new Refusal(404, "Not found.");
-    return { menu: await staffMenu(), photoVersion, problem: store.menuProblem() };
+    return { menu: await staffMenu(), photoVersion, problem: store.menuProblem(), ownerPinProblem };
   }
   if (route === "GET /api/tables") {
     await requireKitchen(req);
