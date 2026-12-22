@@ -95,7 +95,7 @@ const total = () => chosen().reduce((sum, i) => sum + Math.round(i.price * 100) 
 const count = () => chosen().reduce((sum, i) => sum + cart[i.name], 0);
 
 function setQty(name, qty) {
-  if (qty > 0) cart[name] = Math.min(qty, 20); else delete cart[name];
+  if (qty > 0) cart[name] = Math.min(qty, 30); else delete cart[name];
   attempt = null;
   store.set("cart-" + table, cart);
   refresh();
