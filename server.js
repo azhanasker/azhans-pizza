@@ -14,6 +14,9 @@ const MENU_FILE = process.env.MENU_FILE || path.join(__dirname, "menu.json");
 const PHOTO_DIR = path.join(__dirname, "public", "photos");
 const photoVersion = Math.round(Math.max(0, ...fs.readdirSync(PHOTO_DIR).map((f) => fs.statSync(path.join(PHOTO_DIR, f)).mtimeMs)));
 
+// Changes whenever the menu page itself changes, so a page left open knows it is out of date.
+const pageVersion = crypto.createHash("sha256").update(fs.readFileSync(path.join(__dirname, "public", "order.html"))).digest("hex").slice(0, 12);
+
 // ---------- Settings ----------
 const settings = JSON.parse(fs.readFileSync(path.join(__dirname, "settings.json"), "utf8"));
 const kitchenPassword = process.env.KITCHEN_PASSWORD || settings.kitchenPassword;
@@ -179,7 +182,7 @@ async function api(req, url) {
 
   if (route === "GET /api/menu") {
     const table = readTable(url.searchParams.get("table"));
-    return { table, menu: getMenu(), photoVersion, askPhone: store.keepsCustomers };
+    return { table, menu: getMenu(), photoVersion, askPhone: store.keepsCustomers, version: pageVersion + menuStamp };
   }
   if (route === "POST /api/orders") return customerView(await placeOrder(await readBody(req)));
   if (route === "GET /api/orders") {
