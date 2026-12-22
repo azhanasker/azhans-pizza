@@ -222,10 +222,10 @@ async function api(req, url) {
 const pages = { "/": "home.html", "/kitchen": "kitchen.html", "/qr": "qr.html" };
 const files = { "/style.css": "text/css", "/common.js": "text/javascript", "/qrcode.js": "text/javascript" };
 
-function send(res, status, type, body) {
+function send(res, status, type, body, cache = "no-store") {
   res.writeHead(status, {
-    "Content-Type": `${type}; charset=utf-8`,
-    "Cache-Control": "no-store",
+    "Content-Type": type.startsWith("image/") ? type : `${type}; charset=utf-8`,
+    "Cache-Control": cache,
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
@@ -237,6 +237,12 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, "http://app");
     if (url.pathname.startsWith("/api/")) return send(res, 200, "application/json", JSON.stringify(await api(req, url)));
+    const photo = /^\/photos\/([a-z0-9-]+\.jpg)$/.exec(url.pathname);
+    if (photo) {
+      const file = path.join(__dirname, "public", "photos", photo[1]);
+      if (!fs.existsSync(file)) return send(res, 404, "text/plain", "Photo not found.");
+      return send(res, 200, "image/jpeg", fs.readFileSync(file), "public, max-age=86400");
+    }
     const page = url.pathname.startsWith("/t/") ? "order.html" : pages[url.pathname];
     const file = page || (files[url.pathname] && url.pathname.slice(1));
     if (!file) return send(res, 404, "text/plain", "Page not found.");
