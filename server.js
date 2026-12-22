@@ -11,6 +11,10 @@ const ORDERS_FILE = path.join(DATA_DIR, "orders.json");
 const MENU_FILE = process.env.MENU_FILE || path.join(__dirname, "menu.json");
 const DAY = 24 * 60 * 60 * 1000;
 
+// Changes whenever a photo changes, so phones fetch the new one instead of a saved copy.
+const PHOTO_DIR = path.join(__dirname, "public", "photos");
+const photoVersion = Math.round(Math.max(0, ...fs.readdirSync(PHOTO_DIR).map((f) => fs.statSync(path.join(PHOTO_DIR, f)).mtimeMs)));
+
 // ---------- Settings ----------
 const settings = JSON.parse(fs.readFileSync(path.join(__dirname, "settings.json"), "utf8"));
 const kitchenPassword = process.env.KITCHEN_PASSWORD || settings.kitchenPassword;
@@ -177,7 +181,7 @@ async function api(req, url) {
 
   if (route === "GET /api/menu") {
     const table = readTable(url.searchParams.get("table"));
-    return { table, menu: getMenu() };
+    return { table, menu: getMenu(), photoVersion };
   }
   if (route === "POST /api/orders") return customerView(placeOrder(await readBody(req)));
   if (route === "GET /api/orders") {
@@ -239,7 +243,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith("/api/")) return send(res, 200, "application/json", JSON.stringify(await api(req, url)));
     const photo = /^\/photos\/([a-z0-9-]+\.jpg)$/.exec(url.pathname);
     if (photo) {
-      const file = path.join(__dirname, "public", "photos", photo[1]);
+      const file = path.join(PHOTO_DIR, photo[1]);
       if (!fs.existsSync(file)) return send(res, 404, "text/plain", "Photo not found.");
       return send(res, 200, "image/jpeg", fs.readFileSync(file), "public, max-age=86400");
     }

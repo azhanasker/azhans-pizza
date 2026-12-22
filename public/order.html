@@ -31,9 +31,14 @@ h2 { font-size: 32px; line-height: 1.1; font-weight: 900; letter-spacing: -.02em
 .price { font-size: 22px; font-weight: 800; color: var(--red); }
 .about { color: var(--soft); font-size: 16px; margin-top: 4px; }
 .small .title { display: block; } .small h3 { font-size: 18px; } .small .price { font-size: 18px; } .small .text { padding: 12px 12px 0; } .small .about { font-size: 15px; }
-.mark { display: inline-block; width: 15px; height: 15px; border: 2px solid #8c2f12; border-radius: 3px; margin-right: 8px; vertical-align: -1px; position: relative; }
-.mark::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: #8c2f12; }
-.mark.veg { border-color: var(--green); } .mark.veg::after { background: var(--green); }
+.photo { position: relative; }
+.diet { display: inline-flex; align-items: center; gap: 7px; background: #fff; border-radius: 9px; padding: 6px 10px 6px 7px; font-size: 15px; line-height: 1; font-weight: 800; color: #c8102e; }
+.photo .diet { position: absolute; top: 10px; left: 10px; }
+.text > .diet { padding: 0 0 6px; }
+.diet i { width: 20px; height: 20px; border: 2px solid; border-radius: 4px; display: grid; place-items: center; }
+.diet i::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+.row .diet { margin-left: 10px; padding: 0; font-size: 14px; vertical-align: -5px; }
+.diet.veg { color: #0f7a35; }
 .action { padding: 14px 16px 16px; } .small .action { padding: 12px; }
 .add, .gone { width: 100%; min-height: 56px; border-radius: 14px; font-size: 19px; font-weight: 800; }
 .add { background: var(--red); color: #fff; } .add:active, .bar button:active, .send:active { background: var(--deep); }
@@ -69,9 +74,9 @@ const page = document.getElementById("page");
 const review = document.getElementById("review");
 
 // A photo that is missing simply leaves its space plain.
-const photo = (name, props) => el("img", { alt: "", onerror: (e) => e.target.remove(), ...props, src: "/photos/" + name });
+const photo = (name, props) => el("img", { alt: "", onerror: (e) => e.target.remove(), ...props, src: `/photos/${name}?v=${photoVersion}` });
 
-let menu, tableNumber;
+let menu, tableNumber, photoVersion;
 let cart = store.get("cart-" + table, {});       // dish name -> how many
 let note = "";
 let sent = store.get("sent-" + table, []).filter((o) => Date.now() - o.at < 4 * 3600 * 1000);
@@ -118,12 +123,14 @@ function drawMenu() {
     el("div", { className: "cards" + (s.smallCards ? " small" : "") }, ...s.items.map((item) => {
       const box = el("div", { className: "action" });
       if (item.soldOut) box.append(el("div", { className: "gone" }, "Sold out")); else controls.set(item.name, box);
-      const isVeg = typeof item.veg === "boolean";
+      // The green (veg) or red (non-veg) dot every customer in India looks for.
+      const dot = typeof item.veg === "boolean" && el("span", { className: "diet" + (item.veg ? " veg" : "") }, el("i"), item.veg ? "Veg" : "Non-veg");
       return el("article", { className: "item" + (item.soldOut ? " sold" : "") },
-        item.photo && el("div", { className: "photo" }, photo(item.photo, { loading: "lazy" })),
+        item.photo && el("div", { className: "photo" }, photo(item.photo, { loading: "lazy" }), dot),
         el("div", { className: "text" },
+          !item.photo && dot,
           el("div", { className: "title" },
-            el("h3", {}, isVeg && el("span", { className: "mark" + (item.veg ? " veg" : ""), role: "img", "aria-label": item.veg ? "Vegetarian" : "Non-vegetarian" }), item.name),
+            el("h3", {}, item.name),
             el("p", { className: "price" }, money(item.price))),
           item.about && el("p", { className: "about" }, item.about)),
         box);
@@ -142,7 +149,7 @@ function drawReview(problem = "") {
   review.replaceChildren(el("div", { className: "inside" },
     el("div", { className: "top" }, el("h2", {}, `Table ${tableNumber}, your order`), el("button", { onclick: () => review.close() }, "Close")),
     el("div", {}, ...chosen().map((i) => el("div", { className: "row" },
-      el("div", {}, el("h3", {}, i.name), el("p", {}, money(i.price * cart[i.name]))), stepper(i.name)))),
+      el("div", {}, el("h3", {}, i.name), el("p", {}, money(i.price * cart[i.name]), typeof i.veg === "boolean" && el("span", { className: "diet" + (i.veg ? " veg" : "") }, el("i"), i.veg ? "Veg" : "Non-veg"))), stepper(i.name)))),
     el("div", {}, el("label", { htmlFor: "note" }, "Allergies or requests"), noteBox),
     el("div", { className: "total" }, el("span", {}, "Total"), el("span", {}, money(total()))),
     el("p", {}, "You pay at the restaurant, not on this page."),
@@ -194,7 +201,7 @@ async function updateStatus() {
 
 async function loadMenu() {
   const data = await call("/api/menu?table=" + encodeURIComponent(table));
-  menu = data.menu; tableNumber = data.table;
+  menu = data.menu; tableNumber = data.table; photoVersion = data.photoVersion;
   drawMenu();
 }
 
