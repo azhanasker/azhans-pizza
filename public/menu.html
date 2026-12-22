@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Menu, staff only</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+#screen { max-width: 720px; margin: 0 auto; padding: 20px 16px 60px; display: grid; gap: 18px; }
+.warn { background: var(--yellow); padding: 12px 16px; border-radius: 10px; font-weight: 600; }
+.warn:empty, .good:empty { display: none; }
+.jump { display: inline-flex; align-items: center; min-height: 44px; color: var(--red); font-weight: 700; }
+h1 { font-size: 30px; line-height: 1.15; } h2 { font-size: 24px; margin: 14px 0 4px; }
+.row { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.row img, .row .blank { flex: none; width: 64px; height: 64px; border-radius: 12px; object-fit: cover; background: #f3eeea; }
+.row .what { flex: 1; } .row h3 { font-size: 18px; line-height: 1.25; overflow-wrap: anywhere; }
+.row p { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; } .row .diet { padding: 0; background: none; }
+.row.off img { filter: grayscale(1); opacity: .5; } .row.off h3 { color: var(--soft); }
+.switch { flex: none; display: grid; justify-items: center; gap: 4px; min-width: 76px; padding: 6px 0; font-size: 14px; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+.switch input { appearance: none; -webkit-appearance: none; margin: 0; width: 60px; height: 34px; border-radius: 99px; background: #8b8078; position: relative; cursor: pointer; transition: background .15s; }
+.switch input::after { content: ""; position: absolute; top: 4px; left: 4px; width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.switch input:checked { background: var(--green); } .switch input:checked::after { transform: translateX(26px); }
+.switch input:disabled { opacity: .5; }
+#add { border: 2px solid var(--line); border-radius: 16px; padding: 18px 16px; display: grid; gap: 16px; }
+#add h2 { margin: 0; }
+.field { display: grid; gap: 6px; font-weight: 700; } .field input, .field select { font: inherit; font-weight: 400; min-height: 50px; width: 100%; padding: 10px 12px; border: 2px solid #8b8078; border-radius: 10px; color: var(--ink); background: #fff; }
+fieldset { border: 0; margin: 0; padding: 0; } legend { font-weight: 700; padding: 0 0 6px; }
+.choices { display: flex; gap: 10px; } .choices label { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 0 10px; border: 2px solid #8b8078; border-radius: 10px; cursor: pointer; }
+.choices label:has(:checked) { border-color: var(--ink); background: #f7f3ef; } .choices .diet { white-space: nowrap; padding: 0; background: none; } .choices input { width: 20px; height: 20px; accent-color: var(--ink); }
+#preview { width: 180px; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 12px; }
+#add button { min-height: 54px; font-size: 18px; } .good { color: var(--green); font-weight: 700; }
+</style>
+</head>
+<body>
+<main id="screen" hidden>
+  <div><h1>Menu</h1><p>Switch an item off to hide it from customers. Switch it on to bring it back.</p><a class="jump" href="#add">Add a new item</a></div>
+  <p class="warn" id="warn" role="alert"></p>
+  <div id="list"></div>
+  <form id="add">
+    <h2>Add a new item</h2>
+    <label class="field">Name<input id="name" maxlength="60" required autocomplete="off"></label>
+    <label class="field">Price in rupees<input id="price" type="number" inputmode="decimal" min="1" max="100000" step="any" required></label>
+    <label class="field">Where it goes<select id="section"></select></label>
+    <fieldset><legend>Veg or non-veg</legend><div class="choices">
+      <label><input type="radio" name="veg" value="yes" required><span class="diet veg"><i></i>Veg</span></label>
+      <label><input type="radio" name="veg" value="no"><span class="diet"><i></i>Non-veg</span></label>
+    </div></fieldset>
+    <label class="field">Photo<input id="photo" type="file" accept="image/*" required></label>
+    <img id="preview" alt="The photo you chose" hidden>
+    <p class="problem" id="problem" role="alert"></p>
+    <button class="primary" id="save">Add to menu</button>
+    <p class="good" id="added" role="status"></p>
+  </form>
+</main>
+<script src="/common.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+let photoData = "";  // the chosen photo, made small enough to send
+let photoTurn = 0;   // so a slow photo can't replace one chosen after it
+let latest = 0;      // so an old answer can't replace a newer one
+
+const send = (address, body) => staffCall(address, { method: "POST", body: JSON.stringify(body) });
+
+function row(item, currency, photoVersion) {
+  const word = el("span", {}, item.available ? "Available" : "Off");
+  const toggle = el("input", { type: "checkbox", role: "switch", checked: item.available, "aria-label": `${item.name} available`, onchange: () => flip(item, toggle, word) });
+  return el("div", { className: "row" + (item.available ? "" : " off") },
+    item.photo ? el("img", { alt: "", loading: "lazy", src: `/photos/${item.photo}?v=${photoVersion}` }) : el("div", { className: "blank" }),
+    el("div", { className: "what" }, el("h3", {}, item.name),
+      el("p", {}, currency + item.price.toLocaleString("en-IN"),
+        typeof item.veg === "boolean" && el("span", { className: "diet" + (item.veg ? " veg" : "") }, el("i"), item.veg ? "Veg" : "Non-veg"),
+        item.soldOut && "Sold out")),
+    el("label", { className: "switch" }, toggle, word));
+}
+
+async function flip(item, toggle, word) {
+  latest++; // a list asked for before this tap is out of date
+  const wanted = toggle.checked;
+  toggle.disabled = true;
+  word.textContent = "Saving…";
+  try {
+    await send("/api/staff/menu/available", { name: item.name, available: wanted });
+    item.available = wanted;
+    latest++;
+    $("warn").textContent = "";
+  } catch (err) {
+    if (err.status === 401) return location.reload();
+    toggle.checked = item.available;
+    $("warn").textContent = `${item.name} was not changed. ` + (err.offline ? "Check the internet and try again." : err.message);
+    $("warn").scrollIntoView({ block: "center" });
+  }
+  toggle.disabled = false;
+  toggle.closest(".row").classList.toggle("off", !item.available);
+  word.textContent = item.available ? "Available" : "Off";
+}
+
+function draw({ menu, photoVersion, problem }) {
+  $("screen").hidden = false;
+  $("warn").textContent = problem;
+  $("list").replaceChildren(...menu.sections.map((s) => el("section", {}, el("h2", {}, s.name), ...s.items.map((i) => row(i, menu.currency, photoVersion)))));
+  const chosen = $("section").value;
+  $("section").replaceChildren(...menu.sections.map((s) => el("option", {}, s.name)));
+  if (chosen) $("section").value = chosen;
+}
+
+// Phone photos are several megabytes, so make a small copy before sending.
+async function shrink(file) {
+  const picture = new Image();
+  picture.src = URL.createObjectURL(file);
+  try {
+    await picture.decode();
+    const scale = Math.min(1, 1000 / Math.max(picture.naturalWidth, picture.naturalHeight));
+    const canvas = el("canvas", { width: Math.max(1, Math.round(picture.naturalWidth * scale)), height: Math.max(1, Math.round(picture.naturalHeight * scale)) });
+    const pen = canvas.getContext("2d");
+    pen.fillStyle = "#fff";
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.8);
+  } finally { URL.revokeObjectURL(picture.src); }
+}
+$("photo").onchange = async () => {
+  const mine = ++photoTurn;
+  photoData = "";
+  $("problem").textContent = $("added").textContent = "";
+  $("preview").hidden = true;
+  const file = $("photo").files[0];
+  if (!file) return;
+  try {
+    const small = await shrink(file);
+    if (mine !== photoTurn) return;
+    photoData = small;
+    $("preview").src = small;
+    $("preview").hidden = false;
+  } catch {
+    if (mine !== photoTurn) return;
+    $("photo").value = "";
+    $("problem").textContent = "That photo couldn't be opened. Please choose a JPG or PNG photo.";
+  }
+};
+
+$("add").onsubmit = async (event) => {
+  event.preventDefault();
+  $("problem").textContent = $("added").textContent = "";
+  if (!photoData) { $("problem").textContent = "The photo is still getting ready. Please try again in a moment."; return; }
+  const name = $("name").value.trim();
+  $("save").disabled = true;
+  $("save").textContent = "Adding…";
+  try {
+    const mine = ++latest;
+    const data = await send("/api/staff/menu/items", {
+      name, price: Number($("price").value), section: $("section").value,
+      veg: $("add").elements.veg.value === "yes", photo: photoData.split(",")[1],
+    });
+    if (mine === latest) draw(data); else await reload();
+    $("add").reset();
+    photoData = "";
+    $("preview").hidden = true;
+    $("added").textContent = `${name} is on the menu.`;
+  } catch (err) {
+    if (err.status === 401) return location.reload();
+    $("problem").textContent = err.offline ? "Couldn't reach the app. Refresh this page to see whether the item was added." : err.message;
+  } finally {
+    $("save").disabled = false;
+    $("save").textContent = "Add to menu";
+  }
+};
+
+async function reload() {
+  const mine = ++latest;
+  const data = await staffCall("/api/staff/menu");
+  if (mine === latest) draw(data);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("screen").hidden) reload().catch(() => {}); });
+
+staffCall("/api/staff/menu").then(draw).catch(() => askPassword("/api/staff/menu", draw));
+</script>
+</body></html>

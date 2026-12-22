@@ -17,9 +17,29 @@ function fileStore(folder) {
     orders = next;
   }
 
+  const menuFile = path.join(folder, "menu-changes.json");
+  let items = fs.existsSync(menuFile) ? JSON.parse(fs.readFileSync(menuFile, "utf8")) : [];
+  const photoFile = (id) => path.join(folder, `menu-photo-${id}.jpg`);
+
+  function saveItem(name, details) {
+    const old = items.find((i) => i.name === name);
+    const item = { id: items.reduce((max, i) => Math.max(max, i.id), 0) + 1, available: true, section: null, ...old, ...details, name };
+    const next = [...items.filter((i) => i !== old), item];
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(menuFile + ".tmp", JSON.stringify(next, null, 1));
+    fs.renameSync(menuFile + ".tmp", menuFile);
+    items = next;
+    return item;
+  }
+
   return {
     keepsCustomers: false,
     health: async () => "not set up",
+    menuProblem: () => "",
+    menuChanges: async () => items,
+    async setAvailable(name, available) { saveItem(name, { available }); },
+    async addItem({ photo, ...item }) { fs.writeFileSync(photoFile(saveItem(item.name, { ...item, available: true }).id), photo); },
+    photo: async (id) => (fs.existsSync(photoFile(id)) ? fs.readFileSync(photoFile(id)) : null),
     problem: () => "",
     orders: async () => orders,
     async place({ phone, ...details }) {
@@ -56,23 +76,28 @@ function supabaseStore(address, key) {
   let problem = "";
   let reason = ""; // short and safe to show: never includes the key or what was sent
 
-  async function run(name, input = {}) {
+  // Asks the database to run one of the functions in database-setup.sql.
+  async function ask(name, input = {}) {
     const headers = { "Content-Type": "application/json", apikey: key };
     if (key.startsWith("eyJ")) headers.Authorization = `Bearer ${key}`; // Supabase's older kind of key
-    reason = "no answer";
+    const response = await fetch(`${base}/rest/v1/rpc/${name}`, {
+      method: "POST", headers, body: JSON.stringify(input), signal: AbortSignal.timeout(6000),
+    });
+    if (!response.ok) {
+      const { code, message } = await response.json().catch(() => ({}));
+      const short = `answer ${response.status} ${code || ""}`.trim();
+      throw Object.assign(new Error(`${short} ${message || ""}`.trim()), { short, code });
+    }
+    return response.json();
+  }
+
+  async function run(name, input) {
     try {
-      const response = await fetch(`${base}/rest/v1/rpc/${name}`, {
-        method: "POST", headers, body: JSON.stringify(input), signal: AbortSignal.timeout(6000),
-      });
-      if (!response.ok) {
-        const { code, message } = await response.json().catch(() => ({}));
-        reason = `answer ${response.status} ${code || ""}`.trim();
-        throw new Error(`answer ${response.status} ${code || ""} ${message || ""}`.trim());
-      }
-      const result = await response.json();
+      const result = await ask(name, input);
       problem = reason = "";
       return result;
     } catch (err) {
+      reason = err.short || "no answer";
       problem = "The app can't reach the database, so new orders may not come through. Take orders at the table until this message goes away.";
       console.error(`Database, ${name}: ${err.message}`); // never includes what was sent
       throw err;
@@ -102,8 +127,54 @@ function supabaseStore(address, key) {
     return refreshing;
   }
 
+  // ---------- Menu switches and added dishes ----------
+  let items = [];
+  let itemsAt = 0;
+  let itemsWaiting = null;
+  let menuProblem = "";
+  let queue = Promise.resolve();
+  const photos = new Map(); // photos never change once added, so each is fetched only once
+
+  // Menu work happens one piece at a time, so an older answer can never replace a newer one.
+  function menuWork(name, input) {
+    const job = queue.then(async () => {
+      try {
+        items = await ask(name, input);
+        menuProblem = "";
+      } catch (err) {
+        if (err.code === "23505") throw err; // the name is taken: not a fault
+        menuProblem = err.code === "PGRST202"
+          ? "One step is left: run the newest database-setup.sql in Supabase. Until then, changes here can't be saved."
+          : "The app can't reach the database, so changes here can't be saved right now.";
+        console.error(`Database, ${name}: ${err.message}`);
+        throw err;
+      } finally { itemsAt = Date.now(); }
+    });
+    queue = job.catch(() => {});
+    return job;
+  }
+
   return {
     keepsCustomers: true,
+    menuProblem: () => menuProblem,
+    async menuChanges() {
+      if (Date.now() - itemsAt > REFRESH) {
+        // After a failure, the last known switches stay in use.
+        itemsWaiting ??= menuWork("menu_changes").catch(() => {}).finally(() => { itemsWaiting = null; });
+        if (!itemsAt) await itemsWaiting; // just started: wait for the saved switches
+      }
+      return items;
+    },
+    setAvailable: (name, available) => menuWork("set_item_available", { item_name: name, is_available: available }),
+    addItem: ({ photo, ...item }) => menuWork("add_menu_item", { new_item: item, photo_base64: photo.toString("base64") }),
+    async photo(id) {
+      if (!photos.has(id)) {
+        const text = await ask("menu_photo", { photo_item: id });
+        if (!text) return null;
+        photos.set(id, Buffer.from(text, "base64"));
+      }
+      return photos.get(id);
+    },
     async health() {
       await this.orders();
       if (!problem) return "connected";

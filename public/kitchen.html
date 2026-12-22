@@ -8,7 +8,9 @@
 body { background: #1c1713; color: #fff; min-height: 100vh; }
 .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 14px 20px; }
 .head h1 { font-size: 26px; }
-.head button { background: #4a4039; }
+.tools { display: flex; gap: 10px; }
+.head button, .head a { background: #4a4039; }
+.head a { display: flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 10px; color: #fff; font-weight: 700; text-decoration: none; }
 .head button[aria-pressed="true"] { background: var(--yellow); color: var(--ink); }
 .alarm { background: var(--red); color: #fff; padding: 14px 20px; font-size: 19px; font-weight: 700; }
 .tickets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 16px; padding: 6px 20px 24px; align-items: start; }
@@ -31,7 +33,7 @@ details { padding: 0 20px 30px; } summary { cursor: pointer; padding: 10px 0; fo
 </head>
 <body>
 <div id="screen" hidden>
-  <div class="head"><h1 id="title">Kitchen</h1><button id="sound" aria-pressed="false">Sound: off</button></div>
+  <div class="head"><h1 id="title">Kitchen</h1><div class="tools"><a href="/menu" target="_blank">Menu</a><button id="sound" aria-pressed="false">Sound: off</button></div></div>
   <div class="alarm" id="alarm" role="alert" hidden></div>
   <main class="tickets" id="tickets"></main>
   <p class="empty" id="empty" hidden>No orders waiting. New ones appear here by themselves.</p>

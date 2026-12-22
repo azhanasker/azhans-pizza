@@ -11,3 +11,9 @@ button:disabled { opacity: .55; cursor: default; }
 .problem:empty { display: none; }
 .login { max-width: 340px; margin: 14vh auto 0; padding: 0 20px; display: grid; gap: 12px; }
 .login input { font: inherit; padding: 12px; border: 2px solid var(--ink); border-radius: 10px; width: 100%; color: var(--ink); background: #fff; }
+
+/* The green (veg) or red (non-veg) dot */
+.diet { display: inline-flex; align-items: center; gap: 7px; background: #fff; border-radius: 9px; padding: 6px 10px 6px 7px; font-size: 15px; line-height: 1; font-weight: 800; color: #c8102e; }
+.diet i { width: 20px; height: 20px; border: 2px solid; border-radius: 4px; display: grid; place-items: center; }
+.diet i::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+.diet.veg { color: #0f7a35; }
