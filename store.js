@@ -39,8 +39,15 @@ function fileStore(folder) {
   };
 }
 
+// Finds the database's address in what was pasted, including the link of the project's page on supabase.com.
+function databaseAddress(text) {
+  const project = /supabase\.com\/dashboard\/project\/([a-z0-9]{15,})/.exec(text);
+  if (project) return `https://${project[1]}.supabase.co`;
+  return text.replace(/\/+$/, "").replace(/\/rest\/v1$/, "");
+}
+
 function supabaseStore(address, key) {
-  const base = address.replace(/\/+$/, "").replace(/\/rest\/v1$/, ""); // Supabase shows the address both ways
+  const base = databaseAddress(address);
   const REFRESH = 15 * 1000;
   let orders = []; // a copy in memory, so the kitchen screen doesn't ask the database every 3 seconds
   let refreshedAt = 0;
@@ -99,7 +106,12 @@ function supabaseStore(address, key) {
     keepsCustomers: true,
     async health() {
       await this.orders();
-      return problem ? `not connected: ${reason}` : "connected";
+      if (!problem) return "connected";
+      const hints = [
+        !/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(base) && "SUPABASE_URL is not a project address",
+        !/^(sb_secret_|eyJ)/.test(key) && "SUPABASE_SECRET_KEY is not a secret key",
+      ].filter(Boolean);
+      return `not connected: ${[reason, ...hints].join(", ")}`;
     },
     problem: () => problem,
     async orders() {
