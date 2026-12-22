@@ -22,7 +22,9 @@ h1 { font-size: 30px; line-height: 1.15; } h2 { font-size: 24px; margin: 14px 0 
 .switch input:disabled { opacity: .5; }
 dialog { border: 0; border-radius: 18px; padding: 0; width: min(520px, calc(100% - 24px)); max-height: 92dvh; color: var(--ink); background: #fff; }
 dialog::backdrop { background: rgb(28 23 19 / .6); }
-#form { padding: 18px 16px; display: grid; gap: 16px; }
+/* Hides the PIN without the browser offering to remember it, as it does for passwords. */
+.secret { -webkit-text-security: disc; letter-spacing: .2em; }
+.form { padding: 18px 16px; display: grid; gap: 16px; }
 .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; } .top h2 { margin: 0; }
 .plain { background: #efe9e4; }
 .row .tools { display: flex; gap: 8px; margin-top: 6px; } .row .tools button { background: #efe9e4; font-size: 15px; padding: 0 14px; } .row .tools .delete { color: var(--red); }
@@ -31,7 +33,7 @@ fieldset { border: 0; margin: 0; padding: 0; } legend { font-weight: 700; paddin
 .choices { display: flex; gap: 10px; } .choices label { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 0 10px; border: 2px solid #8b8078; border-radius: 10px; cursor: pointer; }
 .choices label:has(:checked) { border-color: var(--ink); background: #f7f3ef; } .choices .diet { white-space: nowrap; padding: 0; background: none; } .choices input { width: 20px; height: 20px; accent-color: var(--ink); }
 #preview { width: 180px; aspect-ratio: 3 / 2; object-fit: cover; border-radius: 12px; }
-#save { min-height: 54px; font-size: 18px; } .good { color: var(--green); font-weight: 700; }
+#save, .big { min-height: 54px; font-size: 18px; } .good { color: var(--green); font-weight: 700; }
 </style>
 </head>
 <body>
@@ -41,7 +43,7 @@ fieldset { border: 0; margin: 0; padding: 0; } legend { font-weight: 700; paddin
   <p class="good" id="done" role="status"></p>
   <div id="list"></div>
 </main>
-<dialog id="editor" aria-labelledby="heading"><form id="form">
+<dialog id="editor" aria-labelledby="heading"><form id="form" class="form">
     <div class="top"><h2 id="heading"></h2><button type="button" class="plain" id="close">Close</button></div>
     <label class="field">Name<input id="name" maxlength="60" required autocomplete="off"></label>
     <label class="field">Price in rupees<input id="price" type="number" inputmode="decimal" min="1" max="100000" step="any" required></label>
@@ -56,16 +58,27 @@ fieldset { border: 0; margin: 0; padding: 0; } legend { font-weight: 700; paddin
     <p class="problem" id="problem" role="alert"></p>
     <button class="primary" id="save"></button>
 </form></dialog>
+<dialog id="owner" aria-labelledby="owner-heading"><form id="owner-form" class="form">
+    <div class="top"><h2 id="owner-heading"></h2><button type="button" class="plain" id="owner-close">Close</button></div>
+    <p id="owner-text"></p>
+    <label class="field">Owner PIN<input id="pin" class="secret" inputmode="numeric" maxlength="12" required autocomplete="off"></label>
+    <p class="problem" id="owner-problem" role="alert"></p>
+    <button class="primary big" id="owner-go"></button>
+</form></dialog>
 <script src="/common.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let editing = null;   // the item being edited, or nothing when adding
+let pin = "";         // the owner PIN, kept only while one item is being edited
+let pinProblem = "";  // why the owner PIN can't be used yet
 let photos = "";       // changes when the original photos change
 let photoData = "";  // the chosen photo, made small enough to send
 let photoTurn = 0;   // so a slow photo can't replace one chosen after it
 let latest = 0;      // so an old answer can't replace a newer one
 
-const send = (address, body) => staffCall(address, { method: "POST", body: JSON.stringify(body) });
+const send = (address, body, ownerPin) => staffCall(address, {
+  method: "POST", body: JSON.stringify(body), headers: ownerPin ? { "x-owner-pin": encodeURIComponent(ownerPin) } : {},
+});
 
 const photoLink = (item) => `/photos/${item.photo}?v=${photos}`;
 
@@ -79,24 +92,52 @@ function row(item, section, currency) {
         typeof item.veg === "boolean" && el("span", { className: "diet" + (item.veg ? " veg" : "") }, el("i"), item.veg ? "Veg" : "Non-veg"),
         item.soldOut && "Sold out"),
       el("div", { className: "tools" },
-        el("button", { "aria-label": `Edit ${item.name}`, onclick: () => openEditor(item, section) }, "Edit"),
-        el("button", { className: "delete", "aria-label": `Delete ${item.name}`, onclick: (e) => remove(item, e.currentTarget) }, "Delete"))),
+        el("button", { "aria-label": `Edit ${item.name}`, onclick: () => edit(item, section) }, "Edit"),
+        el("button", { className: "delete", "aria-label": `Delete ${item.name}`, onclick: () => remove(item) }, "Delete"))),
     el("label", { className: "switch" }, toggle, word));
 }
 
-async function remove(item, button) {
-  if (!confirm(`Delete ${item.name} from the menu? This can't be undone. To hide it for a while, switch it off instead.`)) return;
-  button.disabled = true;
-  $("warn").textContent = $("done").textContent = "";
+// Asks for the owner PIN every time. "action" gets the PIN, and an error it throws is shown under the box.
+let ownerAction = null;
+function askOwner(heading, text, button, action) {
+  $("done").textContent = "";
+  if (pinProblem) return warn(pinProblem);
+  ownerAction = action;
+  $("owner-form").reset();
+  $("owner-problem").textContent = "";
+  $("owner-heading").textContent = heading;
+  $("owner-text").textContent = text;
+  $("owner-go").textContent = button;
+  $("owner").showModal();
+  $("pin").focus();
+}
+$("owner-close").onclick = () => $("owner").close();
+$("owner").addEventListener("cancel", (event) => { if ($("owner-go").disabled) event.preventDefault(); });
+$("owner-form").onsubmit = async (event) => {
+  event.preventDefault();
+  $("owner-problem").textContent = "";
+  $("owner-go").disabled = $("owner-close").disabled = true;
   try {
-    const mine = ++latest;
-    await finish(await send("/api/staff/menu/delete", { name: item.name }), mine, `${item.name} was deleted.`);
+    await ownerAction($("pin").value.trim());
+    $("owner").close();
   } catch (err) {
     if (err.status === 401) return location.reload();
-    button.disabled = false;
-    warn(`${item.name} was not deleted. ` + (err.offline ? "Check the internet and refresh this page." : err.message));
-  }
-}
+    $("owner-problem").textContent = err.offline ? "Couldn't reach the app. Check the internet, then refresh this page." : err.message;
+    $("pin").value = "";
+    $("pin").focus();
+  } finally { $("owner-go").disabled = $("owner-close").disabled = false; }
+};
+
+const edit = (item, section) => askOwner(`Edit ${item.name}`, "Only the owner can edit items.", "Continue", async (typed) => {
+  await send("/api/staff/menu/owner", {}, typed);
+  openEditor(item, section);
+  pin = typed;
+});
+
+const remove = (item) => askOwner(`Delete ${item.name}?`, "This can't be undone. To hide it for a while, switch it off instead.", "Delete", async (typed) => {
+  const mine = ++latest;
+  await finish(await send("/api/staff/menu/delete", { name: item.name }, typed), mine, `${item.name} was deleted.`);
+});
 
 function warn(text) { $("warn").textContent = text; $("warn").scrollIntoView({ block: "center" }); }
 
@@ -127,10 +168,11 @@ async function flip(item, toggle, word) {
   word.textContent = item.available ? "Available" : "Off";
 }
 
-function draw({ menu, photoVersion, problem }) {
+function draw({ menu, photoVersion, problem, ownerPinProblem }) {
   $("screen").hidden = false;
   $("warn").textContent = problem;
   photos = photoVersion;
+  pinProblem = ownerPinProblem;
   $("list").replaceChildren(...menu.sections.map((s) => el("section", {}, el("h2", {}, s.name), ...s.items.map((i) => row(i, s.name, menu.currency)))));
   $("section").replaceChildren(...menu.sections.map((s) => el("option", {}, s.name)));
 }
@@ -163,6 +205,7 @@ function showOldPhoto() {
 const saveWord = () => (editing ? "Save changes" : "Add to menu");
 $("new").onclick = () => openEditor();
 $("close").onclick = () => $("editor").close();
+$("editor").addEventListener("close", () => { pin = ""; });
 $("editor").addEventListener("cancel", (event) => { if ($("save").disabled) event.preventDefault(); });
 
 // Phone photos are several megabytes, so make a small copy before sending.
@@ -214,7 +257,7 @@ $("form").onsubmit = async (event) => {
   $("save").textContent = "Saving…";
   const mine = ++latest;
   try {
-    const data = await send("/api/staff/menu/items", body);
+    const data = await send("/api/staff/menu/items", body, pin);
     $("editor").close();
     await finish(data, mine, text);
   } catch (err) {
