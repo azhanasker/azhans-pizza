@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kitchen</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+body { background: #1c1713; color: #fff; min-height: 100vh; }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 14px 20px; }
+.head h1 { font-size: 26px; }
+.head button { background: var(--yellow); color: var(--ink); }
+.alarm { background: var(--red); color: #fff; padding: 14px 20px; font-size: 19px; font-weight: 700; }
+.tickets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 16px; padding: 6px 20px 24px; align-items: start; }
+.ticket { background: #fff; color: var(--ink); border-radius: 14px; overflow: hidden; }
+.ticket .table { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: #ddd5cc; }
+.ticket.new .table { background: var(--yellow); }
+.ticket h2 { font-size: 36px; line-height: 1.1; font-weight: 800; }
+.ticket .when { text-align: right; font-size: 15px; font-weight: 600; }
+.ticket ul { list-style: none; margin: 0; padding: 8px 16px; }
+.ticket li { display: flex; gap: 12px; padding: 8px 0; font-size: 21px; line-height: 1.25; font-weight: 600; border-bottom: 1px solid var(--line); }
+.ticket li b { flex: 0 0 38px; font-weight: 800; }
+.ticket .note { margin: 4px 16px 0; padding: 10px 12px; background: #fde4e0; border-radius: 8px; font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.ticket button { width: calc(100% - 32px); margin: 14px 16px 16px; min-height: 54px; font-size: 19px; background: var(--ink); color: #fff; }
+.ticket.cooking button { background: var(--green); }
+.empty { padding: 16vh 20px; text-align: center; font-size: 22px; }
+details { padding: 0 20px 30px; } summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
+.old { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid #4a4039; }
+.old button { background: #4a4039; }
+</style>
+</head>
+<body>
+<div id="screen" hidden>
+  <div class="head"><h1 id="title">Kitchen</h1><button id="sound">Turn sound on</button></div>
+  <div class="alarm" id="alarm" role="alert" hidden></div>
+  <main class="tickets" id="tickets"></main>
+  <p class="empty" id="empty" hidden>No orders waiting. New ones appear here by themselves.</p>
+  <details id="doneBox" hidden><summary>Finished orders</summary><div id="done"></div></details>
+</div>
+<script src="/common.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+let known = null;        // orders already seen, so only new ones make a sound
+let audio = null;
+let lastDrawn = "";
+let latest = 0;          // number of the most recent refresh
+let failures = 0;
+
+function beep() {
+  if (audio?.state !== "running") return;
+  [0, 0.25, 0.5].forEach((t) => {
+    const tone = audio.createOscillator(), volume = audio.createGain();
+    tone.frequency.value = 880;
+    volume.gain.value = 0.4;
+    tone.connect(volume).connect(audio.destination);
+    tone.start(audio.currentTime + t);
+    tone.stop(audio.currentTime + t + 0.15);
+  });
+}
+// Browsers only allow sound after someone taps the page.
+$("sound").onclick = async () => {
+  audio ??= new AudioContext();
+  await audio.resume();
+  $("sound").hidden = audio.state === "running";
+  audio.onstatechange = () => { $("sound").hidden = audio.state === "running"; };
+  beep();
+};
+
+// Ask the tablet not to go to sleep (works once the app has an https address).
+async function stayAwake() {
+  try { await navigator.wakeLock?.request("screen"); } catch { /* not allowed on this device */ }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { stayAwake(); update(); } });
+
+const ago = (o, now) => { const m = Math.floor((now - o.placedAt) / 60000); return m < 1 ? "just now" : `${m} min ago`; };
+
+async function setStatus(order, status, button) {
+  button.disabled = true;
+  try {
+    await staffCall("/api/kitchen/status", { method: "POST", body: JSON.stringify({ id: order.id, status }) });
+    await update();
+  } catch (err) {
+    button.disabled = false;
+    showAlarm("That tap was not saved. Please try again.");
+  }
+}
+function showAlarm(text) { $("alarm").textContent = text; $("alarm").hidden = !text; }
+
+function draw(data) {
+  const ids = [...data.open, ...data.done].map((o) => o.id);
+  if (known && data.open.some((o) => o.status === "new" && !known.has(o.id))) beep();
+  known = new Set([...(known || []), ...ids]);
+
+  showAlarm(data.menuProblem ? `The menu file has a mistake, so customers still see the old menu. ${data.menuProblem}` : "");
+  const waiting = data.open.filter((o) => o.status === "new").length;
+  document.title = waiting ? `(${waiting}) Kitchen` : "Kitchen";
+  $("title").textContent = `${data.restaurant} kitchen`;
+
+  const minutes = data.open.map((o) => ago(o, data.now));
+  const picture = JSON.stringify([data.open, data.done, minutes]);
+  if (picture === lastDrawn) return; // nothing changed, so leave the buttons alone
+  lastDrawn = picture;
+
+  $("empty").hidden = data.open.length > 0;
+  $("tickets").replaceChildren(...data.open.map((o, i) => {
+    const next = o.status === "new" ? ["cooking", "Start cooking"] : ["done", "Ready to serve"];
+    return el("article", { className: "ticket " + o.status },
+      el("div", { className: "table" }, el("h2", {}, `Table ${o.table}`), el("div", { className: "when" }, `Order ${o.number}`, el("br"), minutes[i])),
+      el("ul", {}, ...o.lines.map((l) => el("li", {}, el("b", {}, `${l.qty} ×`), el("span", {}, l.name)))),
+      o.note && el("p", { className: "note" }, `Note: ${o.note}`),
+      el("button", { onclick: (e) => setStatus(o, next[0], e.currentTarget) }, next[1]));
+  }));
+  $("doneBox").hidden = !data.done.length;
+  $("done").replaceChildren(...data.done.map((o) => el("div", { className: "old" },
+    el("span", {}, `Table ${o.table}, order ${o.number}: ` + o.lines.map((l) => `${l.qty} × ${l.name}`).join(", ")),
+    el("button", { onclick: (e) => setStatus(o, "cooking", e.currentTarget) }, "Bring back"))));
+}
+
+async function update() {
+  const mine = ++latest;
+  try {
+    const data = await staffCall("/api/kitchen");
+    failures = 0;
+    if (mine === latest) draw(data); // ignore an old answer that arrives late
+  } catch (err) {
+    if (err.status === 401) return location.reload();
+    if (++failures >= 2) showAlarm("Not connected. New orders are NOT showing. Check the internet on this device.");
+  }
+}
+
+function open(data) {
+  $("screen").hidden = false;
+  draw(data);
+  stayAwake();
+  (async function loop() { await new Promise((r) => setTimeout(r, 3000)); await update(); loop(); })();
+}
+
+async function start() {
+  if (!store.get("kitchenPassword", "")) return askPassword("/api/kitchen", open);
+  try { open(await staffCall("/api/kitchen")); }
+  catch (err) {
+    if (err.status === 401) askPassword("/api/kitchen", open);
+    else setTimeout(start, 3000); // keep trying until the connection is back
+  }
+}
+start();
+</script>
+</body></html>

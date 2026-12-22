@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Menu</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+body { padding-bottom: 110px; }
+.wrap { max-width: 640px; margin: 0 auto; padding: 0 18px; }
+header { background: var(--yellow); overflow: hidden; }
+header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 176px; }
+header h1 { font-size: clamp(30px, 9vw, 44px); line-height: 1.05; font-weight: 800; letter-spacing: -.02em; }
+header p { font-size: 19px; font-weight: 700; margin-top: 10px; }
+header svg { flex: 0 0 150px; margin-right: -46px; }
+nav { position: sticky; top: 0; background: #fff; border-bottom: 1px solid var(--line); z-index: 1; }
+nav .wrap { display: flex; gap: 22px; overflow-x: auto; scrollbar-width: none; }
+nav a { flex: none; padding: 12px 0; color: var(--ink); font-weight: 600; text-decoration: none; }
+section { padding-top: 26px; scroll-margin-top: 44px; }
+h2 { font-size: 25px; line-height: 1.15; font-weight: 800; }
+.item { display: flex; gap: 14px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.item > div:first-child { flex: 1; }
+.item h3 { font-size: 18px; line-height: 1.3; }
+.item p { color: var(--soft); font-size: 15px; }
+.item .price { color: var(--ink); font-size: 16px; font-weight: 600; margin-top: 3px; }
+.mark { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--red); border-radius: 3px; margin-right: 8px; vertical-align: -1px; position: relative; }
+.mark::after { content: ""; position: absolute; inset: 2px; border-radius: 50%; background: var(--red); }
+.mark.veg { border-color: var(--green); } .mark.veg::after { background: var(--green); }
+.sold { opacity: .6; }
+.add { background: var(--ink); color: #fff; }
+.qty { display: flex; align-items: center; background: var(--yellow); border-radius: 10px; }
+.qty button { background: none; width: 44px; padding: 0; font-size: 22px; }
+.qty b { min-width: 22px; text-align: center; }
+.bar { position: fixed; inset: auto 0 0; background: #fff; border-top: 1px solid var(--line); padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); }
+.bar button, .send { width: 100%; min-height: 54px; font-size: 18px; }
+.bar button { display: flex; justify-content: space-between; align-items: center; }
+dialog { border: 0; padding: 0; width: 100%; max-width: 640px; max-height: 92dvh; margin: auto auto 0; border-radius: 18px 18px 0 0; color: var(--ink); background: #fff; }
+dialog::backdrop { background: rgb(28 23 19 / .6); }
+dialog .inside { padding: 20px 18px calc(20px + env(safe-area-inset-bottom)); display: grid; gap: 14px; }
+.top { display: flex; justify-content: space-between; align-items: center; }
+.top button { background: #f1ece7; }
+.total { display: flex; justify-content: space-between; font-size: 21px; font-weight: 800; }
+textarea { font: inherit; width: 100%; padding: 12px; border: 2px solid var(--line); border-radius: 10px; color: var(--ink); background: #fff; resize: vertical; }
+.order { background: #f7f2ec; border-radius: 14px; padding: 16px; margin-top: 18px; }
+.order h2 { font-size: 21px; } .order p { margin-top: 4px; }
+.message { padding: 18vh 18px; text-align: center; font-size: 19px; }
+</style>
+</head>
+<body>
+<main id="page"><p class="message">Loading the menu…</p></main>
+<dialog id="review" aria-label="Your order"></dialog>
+<script src="/common.js"></script>
+<script>
+const table = location.pathname.slice(3);
+const page = document.getElementById("page");
+const review = document.getElementById("review");
+const pizza = `<svg viewBox="0 0 150 150" width="150" height="150" aria-hidden="true"><circle cx="75" cy="75" r="73" fill="#a85a1c"/><circle cx="75" cy="75" r="67" fill="#e09a45"/><circle cx="75" cy="75" r="58" fill="#c4261a"/><circle cx="75" cy="75" r="54" fill="#ffe08a"/><g fill="#c4261a"><circle cx="50" cy="50" r="11"/><circle cx="92" cy="42" r="11"/><circle cx="40" cy="88" r="11"/><circle cx="76" cy="78" r="11"/><circle cx="78" cy="114" r="11"/><circle cx="110" cy="84" r="11"/></g><g fill="#17713b"><ellipse cx="70" cy="56" rx="9" ry="4" transform="rotate(35 70 56)"/><ellipse cx="58" cy="102" rx="9" ry="4" transform="rotate(-40 58 102)"/><ellipse cx="94" cy="64" rx="9" ry="4" transform="rotate(-25 94 64)"/></g></svg>`;
+
+let menu, tableNumber;
+let cart = store.get("cart-" + table, {});       // dish name -> how many
+let note = "";
+let sent = store.get("sent-" + table, []).filter((o) => Date.now() - o.at < 4 * 3600 * 1000);
+let attempt = null;                               // reference of the order being sent
+const controls = new Map();                       // dish name -> its Add button area
+const statusBox = el("div", { "aria-live": "polite" });
+const barButton = el("button", { className: "primary", onclick: openReview });
+const bar = el("div", { className: "bar" }, el("div", { className: "wrap" }, barButton));
+
+const money = (n) => menu.currency + n.toLocaleString("en-IN", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
+const allItems = () => menu.sections.flatMap((s) => s.items);
+const chosen = () => allItems().filter((i) => cart[i.name] && !i.soldOut);
+const total = () => chosen().reduce((sum, i) => sum + Math.round(i.price * 100) * cart[i.name], 0) / 100;
+const count = () => chosen().reduce((sum, i) => sum + cart[i.name], 0);
+
+function setQty(name, qty) {
+  if (qty > 0) cart[name] = Math.min(qty, 20); else delete cart[name];
+  attempt = null;
+  store.set("cart-" + table, cart);
+  refresh();
+}
+const stepper = (name) => el("div", { className: "qty" },
+  el("button", { "aria-label": `One less ${name}`, onclick: () => setQty(name, cart[name] - 1) }, "−"),
+  el("b", {}, String(cart[name])),
+  el("button", { "aria-label": `One more ${name}`, onclick: () => setQty(name, cart[name] + 1) }, "+"));
+
+function refresh() {
+  for (const [name, box] of controls) {
+    box.replaceChildren(cart[name] ? stepper(name)
+      : el("button", { className: "add", "aria-label": `Add ${name}`, onclick: () => setQty(name, 1) }, "Add"));
+  }
+  const n = count();
+  bar.hidden = !n;
+  barButton.replaceChildren(el("span", {}, `See your order (${n})`), el("span", {}, money(total())));
+  if (review.open) { if (n) drawReview(); else review.close(); }
+}
+
+function drawMenu() {
+  document.title = menu.restaurant;
+  controls.clear();
+  const header = el("header", {}, el("div", { className: "wrap" },
+    el("div", {}, el("h1", {}, menu.restaurant), el("p", {}, `Table ${tableNumber}`))));
+  header.firstChild.insertAdjacentHTML("beforeend", pizza);
+  const sections = menu.sections.map((s, i) => el("section", { id: "s" + i }, el("h2", {}, s.name), ...s.items.map((item) => {
+    const box = el("div");
+    if (!item.soldOut) controls.set(item.name, box); else box.textContent = "Sold out";
+    const isVeg = typeof item.veg === "boolean";
+    return el("div", { className: "item" + (item.soldOut ? " sold" : "") },
+      el("div", {},
+        el("h3", {}, isVeg && el("span", { className: "mark" + (item.veg ? " veg" : ""), role: "img", "aria-label": item.veg ? "Vegetarian" : "Non-vegetarian" }), item.name),
+        item.about && el("p", {}, item.about),
+        el("p", { className: "price" }, money(item.price))),
+      box);
+  })));
+  page.replaceChildren(header,
+    el("nav", { "aria-label": "Menu sections" }, el("div", { className: "wrap" }, ...menu.sections.map((s, i) => el("a", { href: "#s" + i }, s.name)))),
+    el("div", { className: "wrap" }, statusBox, ...sections), bar);
+  refresh();
+}
+
+function openReview() { drawReview(); review.showModal(); }
+
+function drawReview(problem = "") {
+  const noteBox = el("textarea", { id: "note", rows: 2, maxLength: 200, value: note, placeholder: "For example: no onion, less spicy", oninput: () => { note = noteBox.value; attempt = null; } });
+  const send = el("button", { className: "primary send", onclick: () => sendOrder(send) }, "Send to kitchen");
+  review.replaceChildren(el("div", { className: "inside" },
+    el("div", { className: "top" }, el("h2", {}, `Table ${tableNumber}, your order`), el("button", { onclick: () => review.close() }, "Close")),
+    el("div", {}, ...chosen().map((i) => el("div", { className: "item" },
+      el("div", {}, el("h3", {}, i.name), el("p", {}, money(i.price * cart[i.name]))), stepper(i.name)))),
+    el("div", {}, el("label", { htmlFor: "note" }, "Allergies or requests"), noteBox),
+    el("div", { className: "total" }, el("span", {}, "Total"), el("span", {}, money(total()))),
+    el("p", {}, "You pay at the restaurant, not on this page."),
+    el("p", { className: "problem", role: "alert" }, problem), send));
+}
+
+function newReference() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function sendOrder(button) {
+  button.disabled = true;
+  button.textContent = "Sending…";
+  // Sending again with the same reference is safe: the kitchen gets the order only once.
+  if (!attempt) {
+    attempt = newReference();
+    sent.push({ id: attempt, at: Date.now() });
+    store.set("sent-" + table, sent);
+  }
+  const body = JSON.stringify({ id: attempt, table, note, total: total(), lines: chosen().map((i) => ({ name: i.name, qty: cart[i.name] })) });
+  review.inert = true; // the order must not change while it is on its way
+  try {
+    await call("/api/orders", { method: "POST", body });
+    cart = {}; note = ""; attempt = null;
+    store.set("cart-" + table, cart);
+    review.close();
+    refresh();
+    await updateStatus();
+    window.scrollTo({ top: 0 });
+  } catch (err) {
+    if (err.status === 409) { await loadMenu().catch(() => {}); if (!count()) review.close(); }
+    drawReview(err.offline ? "We couldn't reach the kitchen. Check your connection, then tap Send again. It won't be sent twice." : err.message);
+  } finally { review.inert = false; }
+}
+
+const words = { new: "The kitchen has your order", cooking: "Your order is being prepared", done: "Your order is ready" };
+let lastStatus = "";
+async function updateStatus() {
+  if (!sent.length) return;
+  const list = await call("/api/orders?ids=" + sent.slice(-20).map((o) => o.id).join(","));
+  const text = JSON.stringify(list);
+  if (text === lastStatus) return;
+  lastStatus = text;
+  statusBox.replaceChildren(...list.reverse().map((o) => el("div", { className: "order" },
+    el("h2", {}, words[o.status]),
+    el("p", {}, `Order ${o.number}: ` + o.lines.map((l) => `${l.qty} × ${l.name}`).join(", ")),
+    el("p", {}, `Total ${money(o.total)}`))));
+}
+
+async function loadMenu() {
+  const data = await call("/api/menu?table=" + encodeURIComponent(table));
+  menu = data.menu; tableNumber = data.table;
+  drawMenu();
+}
+
+loadMenu().then(() => {
+  updateStatus().catch(() => {});
+  setInterval(() => { if (!document.hidden) updateStatus().catch(() => {}); }, 6000);
+}).catch((err) => {
+  page.replaceChildren(el("div", { className: "message" }, el("p", {}, err.message), err.offline && el("button", { className: "primary", onclick: () => location.reload() }, "Try again")));
+});
+</script>
+</body></html>

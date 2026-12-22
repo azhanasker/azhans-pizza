@@ -1,0 +1,29 @@
+{
+  "restaurant": "Azhan's Pizza",
+  "currency": "₹",
+  "sections": [
+    {
+      "name": "Pizzas",
+      "items": [
+        { "name": "Margherita", "price": 199, "veg": true, "about": "Tomato sauce, mozzarella and basil" },
+        { "name": "Farmhouse", "price": 279, "veg": true, "about": "Onion, capsicum, tomato and mushroom" },
+        { "name": "Paneer tikka pizza", "price": 299, "veg": true, "about": "Spiced paneer, onion, capsicum and mint mayo" },
+        { "name": "Corn and cheese", "price": 249, "veg": true, "about": "Sweet corn with extra mozzarella" },
+        { "name": "Spicy veggie", "price": 269, "veg": true, "about": "Jalapeño, red chilli, onion and olives" },
+        { "name": "Chicken tikka pizza", "price": 349, "veg": false, "about": "Tandoori chicken, onion and coriander" },
+        { "name": "BBQ chicken", "price": 369, "veg": false, "about": "Smoky barbecue chicken and onion" },
+        { "name": "Chicken pepperoni", "price": 399, "veg": false, "about": "Chicken pepperoni and mozzarella" }
+      ]
+    },
+    {
+      "name": "Drinks",
+      "items": [
+        { "name": "Masala lemonade", "price": 79, "veg": true, "about": "Fresh lime, soda and chaat masala" },
+        { "name": "Cola", "price": 60, "veg": true },
+        { "name": "Cold coffee", "price": 129, "veg": true },
+        { "name": "Mango lassi", "price": 99, "veg": true },
+        { "name": "Bottled water", "price": 20, "veg": true }
+      ]
+    }
+  ]
+}

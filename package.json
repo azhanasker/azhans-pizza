@@ -1,0 +1,8 @@
+{
+  "name": "qr-ordering",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Restaurant table ordering by QR code, with a kitchen screen",
+  "scripts": { "start": "node server.js", "test": "node --test" },
+  "engines": { "node": ">=18" }
+}

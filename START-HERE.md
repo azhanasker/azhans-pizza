@@ -1,0 +1,41 @@
+# Your QR ordering app, in plain words
+
+## How it works
+
+1. Each table has its own QR code. The code is just a web link with the table number inside it.
+2. A customer scans it, sees the menu, picks dishes and taps "Send to kitchen".
+3. The app saves the order and the kitchen screen shows it within about 3 seconds, with the table number in large letters and a beep.
+4. The kitchen taps "Start cooking", then "Ready to serve". The customer's phone shows the same progress.
+
+Customers do not install anything or sign in. They pay at the restaurant, because this version takes no payments.
+
+## Try it on your Mac
+
+1. Install Node.js, the free program that runs the app: go to https://nodejs.org, download the version marked LTS and open it.
+2. Unzip the app folder.
+3. Open the Terminal app. Type `cd ` (with a space after it), drag the app folder into the window, and press Return.
+4. In `settings.json`, fill in a `kitchenPassword` and a `qrSecret` (any long random text). They are blank here so that passwords are never stored on GitHub. Then type `node server.js` and press Return. If your Mac asks about incoming connections, choose Allow.
+5. In your browser, open http://localhost:3000/kitchen and type the kitchen password. Tap "Turn sound on".
+6. In another tab, open http://localhost:3000/qr to see the table codes.
+7. Connect your phone to the same Wi-Fi as the Mac and scan one of the codes. Order something and watch the kitchen screen.
+
+To stop the app, click the Terminal window and press Control and C together.
+
+Codes printed from your Mac are only for testing. Print the real cards once the app has its own web address.
+
+## Files you may want to change
+
+- `menu.json`: restaurant name, currency, dishes and prices. Add `"soldOut": true` to a dish to stop orders for it. Changes show when a customer opens or refreshes the menu, with no restart.
+- `settings.json`: number of tables and kitchen password. Restart the app after changing it. Do not change `qrSecret` after printing cards, or every printed code stops working. Keep this file private.
+
+Orders are saved in the `data` folder for 30 days.
+
+## Before real customers use it
+
+The app must run on an online hosting service, so that it works when your Mac is off and on customers' mobile data. Choose a service that keeps saved files (often called a "persistent disk"). Free plans usually erase them and go to sleep when quiet, which could lose orders.
+
+For whoever sets it up: start command `node server.js`, Node 18 or later, no packages to install. Set `DATA_DIR` to the disk's folder, and `PUBLIC_ADDRESS` to the https address. Run one copy only. `npm test` runs the checks.
+
+## The free test version on Render
+
+The kitchen password and QR secret are kept in Render, under Environment, as `KITCHEN_PASSWORD` and `QR_SECRET`. The free plan sleeps after 15 quiet minutes and erases saved orders when it does, so use it for testing only.
