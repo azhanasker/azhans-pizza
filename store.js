@@ -39,6 +39,7 @@ function fileStore(folder) {
 }
 
 function supabaseStore(address, key) {
+  const base = address.replace(/\/+$/, "").replace(/\/rest\/v1$/, ""); // Supabase shows the address both ways
   const REFRESH = 15 * 1000;
   let orders = []; // a copy in memory, so the kitchen screen doesn't ask the database every 3 seconds
   let refreshedAt = 0;
@@ -50,7 +51,7 @@ function supabaseStore(address, key) {
     const headers = { "Content-Type": "application/json", apikey: key };
     if (key.startsWith("eyJ")) headers.Authorization = `Bearer ${key}`; // Supabase's older kind of key
     try {
-      const response = await fetch(`${address.replace(/\/+$/, "")}/rest/v1/rpc/${name}`, {
+      const response = await fetch(`${base}/rest/v1/rpc/${name}`, {
         method: "POST", headers, body: JSON.stringify(input), signal: AbortSignal.timeout(6000),
       });
       if (!response.ok) {
