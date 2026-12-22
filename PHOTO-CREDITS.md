@@ -2,9 +2,9 @@
 
 All food photos come from Unsplash (https://unsplash.com/license), whose licence allows free business use without credit. They are examples of each dish, not photos of this restaurant's own food. Replace a file in `public/photos` to use your own, keeping the same file name.
 
-- margherita.jpg: https://images.unsplash.com/photo-1784802841639-a773d10a6a14
+- margherita.jpg: https://images.unsplash.com/photo-1604068549290-dea0e4a305ca
 - farmhouse.jpg: https://images.unsplash.com/photo-1520201163981-8cc95007dd2a
-- paneer-tikka-pizza.jpg: https://images.unsplash.com/photo-1593560708920-61dd98c46a4e
+- paneer-tikka-pizza.jpg: https://images.unsplash.com/photo-1627626775846-122b778965ae
 - corn-and-cheese.jpg: https://images.unsplash.com/photo-1712652080841-9e480a2c43ec
 - spicy-veggie.jpg: https://images.unsplash.com/photo-1574071318508-1cdbab80d002
 - chicken-tikka-pizza.jpg: https://images.unsplash.com/photo-1615719413546-198b25453f85
